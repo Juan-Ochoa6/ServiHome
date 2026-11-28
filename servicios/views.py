@@ -1405,7 +1405,7 @@ class PagoMercadoPagoCreateAPIView(APIView):
                 }
             )
 
-            monto = f'{pago.monto_total:.2f}'
+            monto = str(int(pago.monto_total))
 
             order_data = {
                 'type': 'online',
