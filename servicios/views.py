@@ -79,6 +79,47 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
+CAMPOS_SENSIBLES_MP = {
+    'access_token',
+    'authorization',
+    'token',
+    'secret',
+    'password',
+    'email',
+    'phone',
+    'payer',
+    'card',
+    'identification',
+    'address',
+}
+
+
+def sanitizar_respuesta_mp(valor):
+    if isinstance(valor, dict):
+        resultado = {}
+
+        for clave, contenido in valor.items():
+            clave_normalizada = str(clave).lower()
+
+            if clave_normalizada in CAMPOS_SENSIBLES_MP:
+                resultado[clave] = '[REDACTADO]'
+            else:
+                resultado[clave] = sanitizar_respuesta_mp(contenido)
+
+        return resultado
+
+    if isinstance(valor, list):
+        return [
+            sanitizar_respuesta_mp(elemento)
+            for elemento in valor
+        ]
+
+    if isinstance(valor, str):
+        return valor[:2000]
+
+    return valor
+
 def exigir_profesional_aprobado(perfil):
     if (
         perfil.rol == 'profesional'
@@ -1402,19 +1443,24 @@ class PagoMercadoPagoCreateAPIView(APIView):
             )
 
             if not respuesta.is_success:
-                detalle = respuesta.get('response', {})
 
-                if not isinstance(detalle, dict):
-                    detalle = {}
+                detalle = respuesta.get('response', {}) 
+
+                detalle_seguro = sanitizar_respuesta_mp(detalle)
+                causas_seguras = sanitizar_respuesta_mp(
+                    respuesta.error_causes
+                )
 
                 logger.warning(
                     'Mercado Pago rechazó la orden. '
-                    'pago_id=%s status=%s error=%s message=%s cause=%s',
+                    'pago_id=%s status=%s request_id=%s '
+                    'error_message=%s error_causes=%s response=%s',
                     pago.id,
                     respuesta.status_code,
-                    detalle.get('error'),
-                    detalle.get('message'),
-                    detalle.get('cause')
+                    respuesta.request_id,
+                    respuesta.error_message,
+                    causas_seguras,
+                    detalle_seguro
                 )
 
                 return Response(
