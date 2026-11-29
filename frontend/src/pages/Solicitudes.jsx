@@ -35,7 +35,7 @@ function Solicitudes() {
   const confirmar = useConfirmacion();
   const esCliente = sesion?.rol === 'cliente';
 
-  const { datos, cargando, error, recargar } = useCargar(listarSolicitudes);
+  const { datos, cargando, error, recargar } = useCargar(listarSolicitudes, 5000);
   const ofertas = useCargar(listarOfertas);
   const pagos = useCargar(listarMisPagos);
 
@@ -193,6 +193,7 @@ function Solicitudes() {
                           pago={pagoPorSolicitud[solicitud.id]}
                           esCliente={esCliente}
                           onCambio={pagos.recargar}
+                          actualizando={pagos.cargando}
                         />
                         <ResenaSolicitud solicitud={solicitud} esCliente={esCliente} />
                       </>

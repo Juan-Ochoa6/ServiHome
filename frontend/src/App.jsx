@@ -20,6 +20,7 @@ import Registro from './pages/Registro.jsx';
 import ConsentimientoCookies from './components/ConsentimientoCookies';
 import PoliticaCookies from './pages/PoliticaCookies';
 import Terminos from './pages/Terminos';
+import ResultadoPago from './pages/ResultadoPago.jsx';
 
 // El catálogo es para visitantes, clientes y administradores; los profesionales
 // vuelven a su inicio.
@@ -53,6 +54,30 @@ function App() {
             element={<Catalogo><PerfilProfesional /></Catalogo>}
           />
           <Route path="/login" element={<Login />} />
+          <Route
+            path="/pago/exitoso"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/pago/pendiente"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/pago/fallido"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
           <Route path="/registro" element={<Registro />} />
           <Route
             path="/solicitudes"

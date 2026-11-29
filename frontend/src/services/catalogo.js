@@ -85,6 +85,12 @@ export function crearPago(solicitudId, metodo) {
   });
 }
 
+export function crearPagoMercadoPago(solicitudId) {
+  return peticionAutenticada(`/solicitudes/${solicitudId}/pago/mercadopago/`, {
+    metodo: 'POST',
+  });
+}
+
 // ----- Incidentes (con sesión) -----
 export function crearIncidente(datos) {
   return peticionAutenticada('/incidentes/', {

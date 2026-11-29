@@ -19,3 +19,6 @@ private_media/
 
 # Credenciales privadas de Google
 credenciales/
+
+.env.respaldo
+.env.antes_webhook

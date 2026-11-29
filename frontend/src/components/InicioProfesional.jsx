@@ -17,7 +17,7 @@ const PASO_POR_ESTADO = {
 
 // Solo se muestra con el perfil aprobado: el backend rechaza estas consultas si no.
 function ResumenProfesional({ verificacion }) {
-  const solicitudes = useCargar(listarSolicitudes);
+  const solicitudes = useCargar(listarSolicitudes, 5000);
   const ofertas = useCargar(listarMisOfertas);
 
   const lista = solicitudes.datos ?? [];

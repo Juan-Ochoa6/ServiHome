@@ -1,5 +1,6 @@
+
 import { useState } from 'react';
-import { crearPago } from '../services/catalogo.js';
+import { crearPagoMercadoPago } from '../services/catalogo.js';
 import { formatearFecha, formatearPrecio } from '../utils/formato.js';
 import { CLASE_ESTADO_PAGO, ETIQUETAS_PAGO, METODOS_PAGO } from '../utils/etiquetas.js';
 import BotonArchivo from './BotonArchivo.jsx';
@@ -12,22 +13,30 @@ const AVISO_POR_ESTADO = {
 };
 
 // Solo se muestra en solicitudes completadas.
-function PagoSolicitud({ solicitud, pago, esCliente, onCambio }) {
-  const [metodo, setMetodo] = useState('transferencia');
+function PagoSolicitud({
+  solicitud,
+  pago,
+  esCliente,
+  onCambio,
+  actualizando,
+}) {
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
 
-  async function registrar(evento) {
-    evento.preventDefault();
+  async function pagarConMercadoPago() {
     setError('');
     setEnviando(true);
 
     try {
-      await crearPago(solicitud.id, metodo);
-      onCambio();
+      const respuesta = await crearPagoMercadoPago(solicitud.id);
+
+      if (!respuesta.checkout_url) {
+        throw new Error('El servidor no devolvió el enlace de pago.');
+      }
+
+      window.location.assign(respuesta.checkout_url);
     } catch (err) {
       setError(err.message);
-    } finally {
       setEnviando(false);
     }
   }
@@ -47,6 +56,7 @@ function PagoSolicitud({ solicitud, pago, esCliente, onCambio }) {
           <dd>{formatearPrecio(pago.monto_total)}</dd>
           <dt>Método</dt>
           <dd>{METODOS_PAGO[pago.metodo] ?? pago.metodo}</dd>
+
           {!esCliente && (
             <>
               <dt>Comisión ({Number(pago.porcentaje_comision)} %)</dt>
@@ -55,6 +65,7 @@ function PagoSolicitud({ solicitud, pago, esCliente, onCambio }) {
               <dd>{formatearPrecio(pago.monto_profesional)}</dd>
             </>
           )}
+
           {pago.fecha_pago && (
             <>
               <dt>Fecha de pago</dt>
@@ -63,11 +74,29 @@ function PagoSolicitud({ solicitud, pago, esCliente, onCambio }) {
           )}
         </dl>
 
-        {AVISO_POR_ESTADO[pago.estado] && <p>{AVISO_POR_ESTADO[pago.estado]}</p>}
+        {AVISO_POR_ESTADO[pago.estado] && (
+          <p>{AVISO_POR_ESTADO[pago.estado]}</p>
+        )}
+
+        {pago.estado === 'pendiente' && (
+          <div className="solicitud-acciones">
+            <button
+              type="button"
+              className="boton-secundario"
+              onClick={onCambio}
+              disabled={actualizando}
+            >
+              {actualizando ? 'Consultando…' : 'Actualizar estado del pago'}
+            </button>
+          </div>
+        )}
 
         {pago.estado === 'pagado' && (
           <div className="solicitud-acciones">
-            <BotonArchivo ruta={`/api/pagos/${pago.id}/factura/`} className="boton-secundario">
+            <BotonArchivo
+              ruta={`/api/pagos/${pago.id}/factura/`}
+              className="boton-secundario"
+            >
               Descargar factura PDF
             </BotonArchivo>
           </div>
@@ -80,38 +109,35 @@ function PagoSolicitud({ solicitud, pago, esCliente, onCambio }) {
     return (
       <div className="subbloque">
         <h4>Pago</h4>
-        <p>El cliente aún no ha registrado el pago.</p>
+        <p>El cliente aún no ha realizado el pago.</p>
       </div>
     );
   }
 
   return (
-    <form className="subbloque" onSubmit={registrar}>
-      <h4>Registrar el pago</h4>
+    <div className="subbloque">
+      <h4>Realizar pago</h4>
+
       <p>
-        Valor del servicio: <strong>{formatearPrecio(solicitud.precio_acordado)}</strong>. Elige
-        cómo pagaste; ServiHome confirmará el pago.
+        Valor del servicio:{' '}
+        <strong>{formatearPrecio(solicitud.precio_acordado)}</strong>.
       </p>
 
-      <div className="codigo-form">
-        <select
-          aria-label="Método de pago"
-          value={metodo}
-          onChange={(evento) => setMetodo(evento.target.value)}
-        >
-          {Object.entries(METODOS_PAGO).map(([valor, texto]) => (
-            <option key={valor} value={valor}>
-              {texto}
-            </option>
-          ))}
-        </select>
-        <button type="submit" className="boton-contactar" disabled={enviando}>
-          {enviando ? 'Registrando…' : 'Registrar pago'}
-        </button>
-      </div>
+      <p>
+        Realiza tu pago de forma segura mediante Mercado Pago.
+      </p>
+
+      <button
+        type="button"
+        className="boton-contactar"
+        onClick={pagarConMercadoPago}
+        disabled={enviando}
+      >
+        {enviando ? 'Conectando con Mercado Pago…' : 'Pagar con Mercado Pago'}
+      </button>
 
       <Mensaje tipo="error">{error}</Mensaje>
-    </form>
+    </div>
   );
 }
 
