@@ -27,6 +27,7 @@ from .views import (
     IncidenteCreateAPIView,
     IncidentesAdminListAPIView,
     IncidenteAdminDetailAPIView,
+    ConsentimientoCookiesAPIView,
     FacturaPDFAPIView,
     EstadisticasGeneralesAPIView,
     MercadoPagoWebhookAPIView
@@ -198,5 +199,10 @@ urlpatterns = [
     'webhooks/mercadopago/',
     MercadoPagoWebhookAPIView.as_view(),
     name='webhook-mercadopago'
+    ),
+    path(
+        "consentimiento-cookies/",
+        ConsentimientoCookiesAPIView.as_view(),
+        name="consentimiento-cookies",
     ),
 ]

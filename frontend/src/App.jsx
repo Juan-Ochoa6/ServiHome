@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 import Navbar from './components/Navbar.jsx';
@@ -34,6 +34,8 @@ function Catalogo({ children }) {
 
 function App() {
   const { pathname } = useLocation();
+  const [solicitudAperturaCookies, setSolicitudAperturaCookies] =
+    useState(0);
 
   // Al cambiar de ventana, vuelve al inicio de la página
   useEffect(() => {
@@ -155,8 +157,15 @@ function App() {
           />
         </Routes>
       </main>
-      <Footer />
-      <ConsentimientoCookies />
+      <Footer
+        onAbrirPreferencias={() =>
+          setSolicitudAperturaCookies((actual) => actual + 1)
+        }
+      />
+      <ConsentimientoCookies
+        key={solicitudAperturaCookies}
+        solicitudApertura={solicitudAperturaCookies}
+      />
     </div>
   );
 }

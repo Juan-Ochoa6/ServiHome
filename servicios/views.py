@@ -2,6 +2,7 @@ from django.db import transaction
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import generics, status
 from rest_framework.views import APIView
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.response import Response
 from django.contrib.auth import get_user_model
 from rest_framework.permissions import (
@@ -57,6 +58,7 @@ from .models import (
     Resena,
     Pago,
     Incidente,
+    ConsentimientoCookies,
 )
 
 from .serializers import (
@@ -71,6 +73,7 @@ from .serializers import (
     PagoSerializer,
     IncidenteSerializer,
     IncidenteAdminSerializer,
+    ConsentimientoCookiesSerializer,
 )
 import mercadopago
 import uuid
@@ -2272,3 +2275,36 @@ class IncidenteAdminDetailAPIView(generics.UpdateAPIView):
                     mensaje=mensaje,
                 )
             )
+
+
+class ConsentimientoCookiesAPIView(APIView):
+    authentication_classes = [JWTAuthentication]
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = ConsentimientoCookiesSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        usuario = request.user if request.user.is_authenticated else None
+
+        identificador_recibido = request.data.get("identificador_visitante")
+
+        try:
+            identificador_visitante = (
+                uuid.UUID(str(identificador_recibido))
+                if identificador_recibido
+                else uuid.uuid4()
+            )
+        except (ValueError, TypeError, AttributeError):
+            identificador_visitante = uuid.uuid4()
+
+        consentimiento = serializer.save(
+            usuario=usuario,
+            identificador_visitante=identificador_visitante,
+            version_politica="1.0",
+        )
+
+        return Response(
+            ConsentimientoCookiesSerializer(consentimiento).data,
+            status=status.HTTP_201_CREATED,
+        )

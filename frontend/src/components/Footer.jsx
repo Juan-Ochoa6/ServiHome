@@ -29,7 +29,7 @@ const CREDITOS = [
   },
 ];
 
-function Footer() {
+function Footer({ onAbrirPreferencias }) {
   return (
     <footer className="footer">
       <Link className="logo" to="/">Servi<span>Home</span></Link>
@@ -37,6 +37,13 @@ function Footer() {
 
       <div className="footer-legal">
         <p>© 2026 ServiHome · Proyecto académico</p>
+        <button
+          type="button"
+          className="footer-preferencias"
+          onClick={onAbrirPreferencias}
+        >
+          Preferencias de cookies
+        </button>
 
         <ul className="footer-creditos" aria-label="Créditos de los iconos">
           {CREDITOS.map((credito) => (

@@ -10,6 +10,7 @@ from .models import (
     Resena,
     Pago,
     Incidente,
+    ConsentimientoCookies,
 )
 from usuarios.models import Perfil
 from django.utils import timezone
@@ -512,4 +513,28 @@ class IncidenteAdminSerializer(serializers.ModelSerializer):
             'descripcion',
             'fecha_creacion',
             'fecha_actualizacion',
+        ]
+
+
+class ConsentimientoCookiesSerializer(serializers.ModelSerializer):
+
+    def validate_necesarias(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Las cookies necesarias siempre deben estar activadas."
+            )
+
+        return value
+
+    class Meta:
+        model = ConsentimientoCookies
+        fields = [
+            "necesarias",
+            "analiticas",
+            "version_politica",
+            "identificador_visitante",
+        ]
+        read_only_fields = [
+            "version_politica",
+            "identificador_visitante",
         ]
