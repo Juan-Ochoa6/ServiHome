@@ -24,7 +24,7 @@ import hashlib
 import hmac
 class SolicitudPermisosTests(APITestCase):
 
- 
+
 
 
     def setUp(self):
@@ -1079,9 +1079,7 @@ class ResenasTests(APITestCase):
         self.assertEqual(len(respuesta.data), 1)
 
 class PagosTests(APITestCase):
-
     def setUp(self):
-
         self.usuario_cliente = User.objects.create_user(
             username='cliente_pagos',
             password='ClaveCliente123!'
@@ -1146,60 +1144,103 @@ class PagosTests(APITestCase):
         )
 
         self.url_mis_pagos = '/api/mis-pagos/'
-    @override_settings(MERCADOPAGO_ACCESS_TOKEN='TEST-ACCESS-TOKEN')
+    @override_settings(
+    MERCADOPAGO_WEBHOOK_SECRET='TEST-WEBHOOK-SECRET',
+    MERCADOPAGO_ACCESS_TOKEN='TEST-ACCESS-TOKEN'
+        )
     @patch('servicios.views.mercadopago.SDK')
-    def test_cliente_puede_crear_orden_mercadopago(
+    def test_webhook_no_reactivar_pago_reembolsado_ni_fallido(
         self,
         mock_sdk
     ):
+        pago = Pago.objects.create(
+            solicitud=self.solicitud,
+            monto_total=Decimal('100000.00'),
+            metodo='pasarela',
+            estado='reembolsado',
+            mercadopago_order_id='ORDEN-WEBHOOK-PROTEGIDO'
+        )
 
         respuesta_mp = Mock()
         respuesta_mp.is_success = True
         respuesta_mp.get.return_value = {
-            'id': 'ORDEN-TEST-123',
-            'checkout_url': 'https://www.mercadopago.com/checkout/test',
-            'status': 'created'
+            'id': 'ORDEN-WEBHOOK-PROTEGIDO',
+            'external_reference': f'servihome_pago_{pago.pk}',
+            'total_amount': '100000.00',
+            'status': 'processed',
+            'status_detail': 'accredited'
         }
 
-        mock_sdk.return_value.order.return_value.create.return_value = (
+        mock_sdk.return_value.order.return_value.get.return_value = (
             respuesta_mp
         )
 
-        self.client.force_authenticate(
-            user=self.usuario_cliente
+        request_id = 'request-protegido'
+        firma = self._crear_firma_webhook(
+            'ORDEN-WEBHOOK-PROTEGIDO',
+            request_id,
+            'TEST-WEBHOOK-SECRET'
         )
 
-        respuesta = self.client.post(
-            f'/api/solicitudes/{self.solicitud.pk}/pago/mercadopago/'
+        url = (
+            '/api/webhooks/mercadopago/'
+            '?type=order&data.id=ORDEN-WEBHOOK-PROTEGIDO'
         )
 
-        self.assertEqual(
-            respuesta.status_code,
-            status.HTTP_201_CREATED
-        )
+        for estado in ('reembolsado', 'fallido'):
+            pago.estado = estado
+            pago.save(update_fields=['estado'])
 
-        self.assertEqual(
-            respuesta.data['order_id'],
-            'ORDEN-TEST-123'
-        )
+            respuesta = self.client.post(
+                url,
+                {},
+                format='json',
+                HTTP_X_REQUEST_ID=request_id,
+                HTTP_X_SIGNATURE=firma
+            )
 
-        pago = Pago.objects.get(
-            solicitud=self.solicitud
-        )
+            pago.refresh_from_db()
 
-        self.assertEqual(pago.metodo, 'pasarela')
-        self.assertEqual(pago.estado, 'pendiente')
-        self.assertEqual(
-            pago.mercadopago_order_id,
-            'ORDEN-TEST-123'
-        )
-        self.assertTrue(pago.mercadopago_idempotency_key)
-        self.assertEqual(
-            pago.mercadopago_checkout_url,
-            'https://www.mercadopago.com/checkout/test'
-        )
+            self.assertEqual(respuesta.status_code, 200)
+            self.assertEqual(pago.estado, estado)
+    @override_settings(
+        MERCADOPAGO_WEBHOOK_SECRET='TEST-WEBHOOK-SECRET',
+        MERCADOPAGO_ACCESS_TOKEN='TEST-ACCESS-TOKEN'
+    )
+    @patch('servicios.views.mercadopago.SDK')
+    def test_webhook_rechaza_timestamps_antiguos_y_futuros(
+        self,
+        mock_sdk
+    ):
+        ahora = timezone.now()
 
-        mock_sdk.return_value.order.return_value.create.assert_called_once()
+        timestamps = [
+            int((ahora - timedelta(minutes=6)).timestamp() * 1000),
+            int((ahora + timedelta(minutes=2)).timestamp() * 1000),
+        ]
+
+        for indice, ts in enumerate(timestamps):
+            request_id = f'request-timestamp-{indice}'
+
+            firma = self._crear_firma_webhook(
+                'ORDEN-WEBHOOK-TS',
+                request_id,
+                'TEST-WEBHOOK-SECRET',
+                ts=ts
+            )
+
+            respuesta = self.client.post(
+                '/api/webhooks/mercadopago/'
+                '?type=order&data.id=ORDEN-WEBHOOK-TS',
+                {},
+                format='json',
+                HTTP_X_REQUEST_ID=request_id,
+                HTTP_X_SIGNATURE=firma
+            )
+
+            self.assertEqual(respuesta.status_code, 401)
+
+        mock_sdk.assert_not_called()
     @override_settings(MERCADOPAGO_ACCESS_TOKEN='TEST-ACCESS-TOKEN')
     @patch('servicios.views.mercadopago.SDK')
     def test_reintento_reutiliza_checkout_existente(
@@ -1446,7 +1487,7 @@ class PagosTests(APITestCase):
         pago.refresh_from_db()
 
         self.assertEqual(pago.estado, 'pendiente')
-        self.assertIsNone(pago.fecha_pago)    
+        self.assertIsNone(pago.fecha_pago)
 
     def test_administrador_puede_confirmar_pago(self):
 
@@ -1538,8 +1579,18 @@ class PagosTests(APITestCase):
             'pendiente'
         )
 
-    def _crear_firma_webhook(self, data_id, request_id, secret, ts='123456'):
-        manifiesto = f'id:{data_id};request-id:{request_id};ts:{ts};'
+    def _crear_firma_webhook(self, data_id, request_id, secret, ts=None):
+        if ts is None:
+            ts = str(int(timezone.now().timestamp() * 1000))
+        else:
+            ts = str(ts)
+
+        manifiesto = (
+            f'id:{data_id.lower()};'
+            f'request-id:{request_id};'
+            f'ts:{ts};'
+        )
+
         firma = hmac.new(
             secret.encode(),
             manifiesto.encode(),

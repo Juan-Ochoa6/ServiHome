@@ -1554,7 +1554,7 @@ class MercadoPagoWebhookAPIView(APIView):
             )
 
         manifiesto = (
-            f'id:{data_id};'
+            f'id:{data_id.lower()};'
             f'request-id:{request_id};'
             f'ts:{ts};'
         )
@@ -1573,7 +1573,26 @@ class MercadoPagoWebhookAPIView(APIView):
                 {'error': 'Firma no válida.'},
                 status=status.HTTP_401_UNAUTHORIZED
             )
+        # Ventana de seguridad: máximo 5 minutos de antigüedad
+        # y máximo 1 minuto de tolerancia para timestamps futuros.
+        try:
+            timestamp_ms = int(ts)
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'Timestamp inválido.'},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
 
+        ahora_ms = int(timezone.now().timestamp() * 1000)
+
+        if (
+            timestamp_ms < ahora_ms - 300000
+            or timestamp_ms > ahora_ms + 60000
+        ):
+            return Response(
+        {'error': 'Notificación fuera de la ventana temporal.'},
+        status=status.HTTP_401_UNAUTHORIZED
+        )
         if request.query_params.get('type') != 'order':
             return Response({'mensaje': 'Evento ignorado.'})
 
@@ -1651,10 +1670,11 @@ class MercadoPagoWebhookAPIView(APIView):
                     estado_mp == 'processed'
                     and detalle_mp == 'accredited'
                 ):
-                    pago.estado = 'pagado'
+                    if pago.estado == 'pendiente':
+                        pago.estado = 'pagado'
 
-                    if not pago.fecha_pago:
-                        pago.fecha_pago = timezone.now()
+                        if not pago.fecha_pago:
+                            pago.fecha_pago = timezone.now()
 
                 elif estado_mp in ('failed', 'canceled'):
                     if pago.estado == 'pendiente':
