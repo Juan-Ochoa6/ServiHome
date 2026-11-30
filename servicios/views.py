@@ -34,8 +34,6 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
-import hashlib
-import hmac
 from decimal import Decimal
 from django.db.models.functions import (
     TruncDate,
@@ -59,6 +57,11 @@ from .models import (
     Pago,
     Incidente,
     ConsentimientoCookies,
+)
+
+from mercadopago.webhook import (
+    WebhookSignatureValidator,
+    InvalidWebhookSignatureError,
 )
 
 from .serializers import (
@@ -1539,42 +1542,57 @@ class MercadoPagoWebhookAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        try:
+            WebhookSignatureValidator.validate(
+                signature,
+                request_id,
+                data_id,
+                secret,
+            )
+        except InvalidWebhookSignatureError:
+            logger.warning(
+                "Webhook de Mercado Pago rechazado: firma inv\u00e1lida. "
+                "data_id=%s request_id_present=%s",
+                data_id,
+                bool(request_id),
+            )
+            return Response(
+                {"error": "Firma no v\u00e1lida."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
         partes = {}
-
-        for parte in signature.split(','):
-            clave, separador, valor = parte.strip().partition('=')
-
+        for parte in signature.split(","):
+            clave, separador, valor = parte.strip().partition("=")
             if separador:
                 partes[clave] = valor
 
-        ts = partes.get('ts')
-        firma_recibida = partes.get('v1')
-
-        if not ts or not firma_recibida:
+        ts = partes.get("ts")
+        if not ts:
             return Response(
-                {'error': 'Firma inválida.'},
-                status=status.HTTP_401_UNAUTHORIZED
+                {"error": "Timestamp inv\u00e1lido."},
+                status=status.HTTP_401_UNAUTHORIZED,
             )
 
-        manifiesto = (
-            f'id:{data_id};'
-            f'request-id:{request_id};'
-            f'ts:{ts};'
-        )
-
-        firma_calculada = hmac.new(
-            secret.encode(),
-            manifiesto.encode(),
-            hashlib.sha256
-        ).hexdigest()
-
-        if not hmac.compare_digest(
-            firma_calculada,
-            firma_recibida
-        ):
+        try:
+            timestamp_ms = int(ts) * 1000
+        except (TypeError, ValueError):
             return Response(
-                {'error': 'Firma no válida.'},
-                status=status.HTTP_401_UNAUTHORIZED
+                {"error": "Timestamp inv\u00e1lido."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        ahora_ms = int(timezone.now().timestamp() * 1000)
+
+        if timestamp_ms < ahora_ms - 300000 or timestamp_ms > ahora_ms + 60000:
+            logger.warning(
+                "Webhook de Mercado Pago rechazado: timestamp fuera de ventana. "
+                "data_id=%s",
+                data_id,
+            )
+            return Response(
+                {"error": "Notificaci\u00f3n fuera de la ventana temporal."},
+                status=status.HTTP_401_UNAUTHORIZED,
             )
 
         if request.query_params.get('type') != 'order':
@@ -1654,10 +1672,11 @@ class MercadoPagoWebhookAPIView(APIView):
                     estado_mp == 'processed'
                     and detalle_mp == 'accredited'
                 ):
-                    pago.estado = 'pagado'
+                    if pago.estado == 'pendiente':
+                        pago.estado = 'pagado'
 
-                    if not pago.fecha_pago:
-                        pago.fecha_pago = timezone.now()
+                        if not pago.fecha_pago:
+                            pago.fecha_pago = timezone.now()
 
                 elif estado_mp in ('failed', 'canceled'):
                     if pago.estado == 'pendiente':

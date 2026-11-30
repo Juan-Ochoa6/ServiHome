@@ -1538,8 +1538,17 @@ class PagosTests(APITestCase):
             'pendiente'
         )
 
-    def _crear_firma_webhook(self, data_id, request_id, secret, ts='123456'):
-        manifiesto = f'id:{data_id};request-id:{request_id};ts:{ts};'
+    def _crear_firma_webhook(self, data_id, request_id, secret, ts=None):
+        if ts is None:
+            ts = str(int(timezone.now().timestamp()))
+        else:
+            ts = str(ts)
+
+        manifiesto = (
+            f'id:{data_id};'
+            f'request-id:{request_id};'
+            f'ts:{ts};'
+        )
         firma = hmac.new(
             secret.encode(),
             manifiesto.encode(),

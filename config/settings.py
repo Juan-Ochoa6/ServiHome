@@ -15,6 +15,7 @@ import os
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 load_dotenv(BASE_DIR / '.env')
 
 # Quick-start development settings - unsuitable for production
@@ -175,7 +176,6 @@ DEFAULT_FROM_EMAIL = os.getenv(
     'GMAIL_FROM_EMAIL',
     'servihome.notificaciones@gmail.com'
 )
-AULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
