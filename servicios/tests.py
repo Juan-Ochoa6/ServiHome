@@ -1578,15 +1578,14 @@ class PagosTests(APITestCase):
             respuesta.data[0]['estado'],
             'pendiente'
         )
-
     def _crear_firma_webhook(self, data_id, request_id, secret, ts=None):
         if ts is None:
-            ts = str(int(timezone.now().timestamp() * 1000))
+            ts = str(int(timezone.now().timestamp()))
         else:
             ts = str(ts)
 
         manifiesto = (
-            f'id:{data_id.lower()};'
+            f'id:{data_id};'
             f'request-id:{request_id};'
             f'ts:{ts};'
         )

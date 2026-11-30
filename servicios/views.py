@@ -58,6 +58,10 @@ from .models import (
     Pago,
     Incidente,
 )
+from mercadopago.webhook import (
+    WebhookSignatureValidator,
+    InvalidWebhookSignatureError,
+)
 
 from .serializers import (
     CategoriaSerializer,
@@ -1536,6 +1540,19 @@ class MercadoPagoWebhookAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        try:
+            WebhookSignatureValidator.validate(
+                signature,
+                request_id,
+                data_id,
+                secret,
+            )
+        except InvalidWebhookSignatureError:
+            return Response(
+                {'error': 'Firma no válida.'},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
+
         partes = {}
 
         for parte in signature.split(','):
@@ -1545,38 +1562,19 @@ class MercadoPagoWebhookAPIView(APIView):
                 partes[clave] = valor
 
         ts = partes.get('ts')
-        firma_recibida = partes.get('v1')
 
-        if not ts or not firma_recibida:
+        if not ts:
             return Response(
-                {'error': 'Firma inválida.'},
+                {'error': 'Timestamp inválido.'},
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
-        manifiesto = (
-            f'id:{data_id.lower()};'
-            f'request-id:{request_id};'
-            f'ts:{ts};'
-        )
 
-        firma_calculada = hmac.new(
-            secret.encode(),
-            manifiesto.encode(),
-            hashlib.sha256
-        ).hexdigest()
 
-        if not hmac.compare_digest(
-            firma_calculada,
-            firma_recibida
-        ):
-            return Response(
-                {'error': 'Firma no válida.'},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
         # Ventana de seguridad: máximo 5 minutos de antigüedad
         # y máximo 1 minuto de tolerancia para timestamps futuros.
         try:
-            timestamp_ms = int(ts)
+            timestamp_ms = int(ts) * 1000
         except (TypeError, ValueError):
             return Response(
                 {'error': 'Timestamp inválido.'},
@@ -1590,9 +1588,9 @@ class MercadoPagoWebhookAPIView(APIView):
             or timestamp_ms > ahora_ms + 60000
         ):
             return Response(
-        {'error': 'Notificación fuera de la ventana temporal.'},
-        status=status.HTTP_401_UNAUTHORIZED
-        )
+                {'error': 'Notificación fuera de la ventana temporal.'},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
         if request.query_params.get('type') != 'order':
             return Response({'mensaje': 'Evento ignorado.'})
 
