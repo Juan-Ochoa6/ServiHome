@@ -175,7 +175,7 @@ DEFAULT_FROM_EMAIL = os.getenv(
     'GMAIL_FROM_EMAIL',
     'servihome.notificaciones@gmail.com'
 )
-AULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
