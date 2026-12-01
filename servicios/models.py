@@ -521,3 +521,33 @@ class Incidente(models.Model):
 
     def __str__(self):
         return f'Incidente #{self.pk} - {self.estado}'
+
+
+class ConsentimientoCookies(models.Model):
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="consentimientos_cookies",
+    )
+
+    identificador_visitante = models.UUIDField(null=True, blank=True, db_index=True)
+
+    necesarias = models.BooleanField(default=True)
+    analiticas = models.BooleanField(default=False)
+
+    version_politica = models.CharField(max_length=20, default="1.0")
+
+    fecha_consentimiento = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-fecha_consentimiento"]
+
+    def __str__(self):
+        propietario = (
+            self.usuario.username if self.usuario else str(self.identificador_visitante)
+        )
+
+        return f"Consentimiento de cookies - {propietario}"

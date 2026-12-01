@@ -9,7 +9,9 @@ import Mensaje from '../components/Mensaje.jsx';
 function Login() {
   const { sesion, iniciar } = useAuth();
   const location = useLocation();
-  const destino = location.state?.desde?.pathname ?? '/';
+  const destino = location.state?.desde
+    ? `${location.state.desde.pathname}${location.state.desde.search ?? ''}${location.state.desde.hash ?? ''}`
+    : '/';
 
   const [credenciales, setCredenciales] = useState({ username: '', password: '' });
   const [desafio, setDesafio] = useState(null); // { challenge, qr }

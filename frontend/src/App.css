@@ -1253,3 +1253,25 @@ a.boton-contactar, a.boton-secundario { text-decoration: none; }
     grid-template-columns: 1fr;
   }
 }
+
+.footer-preferencias {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #65736b;
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+  text-align: left;
+}
+
+.footer-preferencias:hover {
+  color: #23865b;
+  text-decoration: underline;
+}
+
+.footer-preferencias:focus-visible {
+  outline: 2px solid #23865b;
+  outline-offset: 3px;
+  border-radius: 3px;
+}

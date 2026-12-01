@@ -1,14 +1,16 @@
 
 import { useState } from 'react';
-
+import { guardarConsentimientoCookies } from '../services/api';
 const CLAVE_CONSENTIMIENTO = 'servihome-consentimiento-cookies';
+const CLAVE_IDENTIFICADOR_VISITANTE =
+  'servihome-identificador-visitante-cookies';
 
 const preferenciasIniciales = {
   necesarias: true,
   analiticas: false,
 };
 
-function ConsentimientoCookies() {
+function ConsentimientoCookies({ solicitudApertura }) {
   const [preferencias, setPreferencias] = useState(() => {
     try {
       const guardado = localStorage.getItem(CLAVE_CONSENTIMIENTO);
@@ -32,6 +34,7 @@ function ConsentimientoCookies() {
   });
 
   const [visible, setVisible] = useState(() => {
+    if (solicitudApertura > 0) return true;
     try {
       const guardado = localStorage.getItem(CLAVE_CONSENTIMIENTO);
 
@@ -49,10 +52,13 @@ function ConsentimientoCookies() {
     }
   });
 
-  const [configurando, setConfigurando] = useState(false);
+  const [configurando, setConfigurando] = useState(
+    solicitudApertura > 0
+  );
+
 
   // Guardar la decisión del usuario.
-  function guardarPreferencias(nuevasPreferencias) {
+  async function guardarPreferencias(nuevasPreferencias) {
     const consentimiento = {
       ...nuevasPreferencias,
       necesarias: true,
@@ -71,6 +77,39 @@ function ConsentimientoCookies() {
     setPreferencias(consentimiento);
     setVisible(false);
     setConfigurando(false);
+
+    // Recuperar el identificador guardado en el navegador.
+    let identificadorVisitante = null;
+
+    try {
+      identificadorVisitante = localStorage.getItem(
+        CLAVE_IDENTIFICADOR_VISITANTE
+      );
+    } catch {
+      console.warn('No fue posible leer el identificador del visitante.');
+    }
+
+    // Sincronizar las preferencias con el backend.
+    try {
+      const respuesta = await guardarConsentimientoCookies(
+        consentimiento,
+        identificadorVisitante
+      );
+
+      // Conservar el identificador devuelto por el servidor.
+      if (respuesta?.identificador_visitante) {
+        localStorage.setItem(
+          CLAVE_IDENTIFICADOR_VISITANTE,
+          respuesta.identificador_visitante
+        );
+      }
+    } catch (error) {
+      console.warn(
+        'No fue posible sincronizar el consentimiento con el servidor.',
+        error
+      );
+    }
+
   }
 
   // Aceptar todas las categorías disponibles.

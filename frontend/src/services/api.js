@@ -198,6 +198,26 @@ export async function peticionAutenticada(ruta, opciones = {}) {
     }
   }
 }
+export function guardarConsentimientoCookies(preferencias, identificadorVisitante) {
+  const sesion = leerSesion();
+
+  const opciones = {
+    metodo: 'POST',
+    cuerpo: {
+      necesarias: true,
+      analiticas: preferencias.analiticas,
+      ...(identificadorVisitante
+        ? { identificador_visitante: identificadorVisitante }
+        : {}),
+    },
+  };
+
+  if (sesion?.access) {
+    return peticionAutenticada('/consentimiento-cookies/', opciones);
+  }
+
+  return enviar('/consentimiento-cookies/', opciones);
+}
 
 // ---------- Autenticación ----------
 

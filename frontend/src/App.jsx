@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 import Navbar from './components/Navbar.jsx';
@@ -20,6 +20,7 @@ import Registro from './pages/Registro.jsx';
 import ConsentimientoCookies from './components/ConsentimientoCookies';
 import PoliticaCookies from './pages/PoliticaCookies';
 import Terminos from './pages/Terminos';
+import ResultadoPago from './pages/ResultadoPago.jsx';
 
 // El catálogo es para visitantes, clientes y administradores; los profesionales
 // vuelven a su inicio.
@@ -33,6 +34,8 @@ function Catalogo({ children }) {
 
 function App() {
   const { pathname } = useLocation();
+  const [solicitudAperturaCookies, setSolicitudAperturaCookies] =
+    useState(0);
 
   // Al cambiar de ventana, vuelve al inicio de la página
   useEffect(() => {
@@ -53,6 +56,30 @@ function App() {
             element={<Catalogo><PerfilProfesional /></Catalogo>}
           />
           <Route path="/login" element={<Login />} />
+          <Route
+            path="/pago/exitoso"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/pago/pendiente"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
+          <Route
+            path="/pago/fallido"
+            element={
+              <RutaProtegida roles={['cliente']}>
+                <ResultadoPago />
+              </RutaProtegida>
+            }
+          />
           <Route path="/registro" element={<Registro />} />
           <Route
             path="/solicitudes"
@@ -130,8 +157,15 @@ function App() {
           />
         </Routes>
       </main>
-      <Footer />
-      <ConsentimientoCookies />
+      <Footer
+        onAbrirPreferencias={() =>
+          setSolicitudAperturaCookies((actual) => actual + 1)
+        }
+      />
+      <ConsentimientoCookies
+        key={solicitudAperturaCookies}
+        solicitudApertura={solicitudAperturaCookies}
+      />
     </div>
   );
 }

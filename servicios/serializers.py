@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 
 from rest_framework import serializers
 from .models import (
@@ -10,6 +11,7 @@ from .models import (
     Resena,
     Pago,
     Incidente,
+    ConsentimientoCookies,
 )
 from usuarios.models import Perfil
 from django.utils import timezone
@@ -77,6 +79,7 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
     codigo_inicio = serializers.SerializerMethodField()
     codigo_finalizacion = serializers.SerializerMethodField()
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_codigo_inicio(self, solicitud):
         request = self.context.get('request')
 
@@ -86,6 +89,7 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
 
         return None
 
+    @extend_schema_field(serializers.CharField(allow_null=True))
     def get_codigo_finalizacion(self, solicitud):
         request = self.context.get('request')
 
@@ -247,6 +251,7 @@ class OfertaPublicaSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    @extend_schema_field(serializers.CharField())
     def get_profesional_nombre(self, oferta):
         usuario = oferta.profesional.usuario
         return usuario.get_full_name().strip() or usuario.username
@@ -513,3 +518,70 @@ class IncidenteAdminSerializer(serializers.ModelSerializer):
             'fecha_creacion',
             'fecha_actualizacion',
         ]
+
+
+class ConsentimientoCookiesSerializer(serializers.ModelSerializer):
+
+    def validate_necesarias(self, value):
+        if not value:
+            raise serializers.ValidationError(
+                "Las cookies necesarias siempre deben estar activadas."
+            )
+
+        return value
+
+    class Meta:
+        model = ConsentimientoCookies
+        fields = [
+            "necesarias",
+            "analiticas",
+            "version_politica",
+            "identificador_visitante",
+        ]
+        read_only_fields = [
+            "version_politica",
+            "identificador_visitante",
+        ]
+
+class EstadoCantidadEstadisticasSerializer(serializers.Serializer):
+    estado = serializers.CharField()
+    cantidad = serializers.IntegerField()
+
+
+class ServicioMasSolicitadoEstadisticasSerializer(serializers.Serializer):
+    servicio__nombre = serializers.CharField()
+    cantidad = serializers.IntegerField()
+
+
+class EstadisticasGeneralesSerializer(serializers.Serializer):
+    solicitudes_por_estado = EstadoCantidadEstadisticasSerializer(
+        many=True
+    )
+    servicios_completados = serializers.IntegerField()
+    profesionales_por_verificacion = EstadoCantidadEstadisticasSerializer(
+        many=True
+    )
+    ofertas_por_estado = EstadoCantidadEstadisticasSerializer(
+        many=True
+    )
+    servicios_mas_solicitados = (
+        ServicioMasSolicitadoEstadisticasSerializer(many=True)
+    )
+
+class ResumenFinancieroSerializer(serializers.Serializer):
+    total_pagado = serializers.DecimalField(max_digits=12, decimal_places=2)
+    ganancia_servihome = serializers.DecimalField(max_digits=12, decimal_places=2)
+    total_profesionales = serializers.DecimalField(max_digits=12, decimal_places=2)
+    cantidad_pagos = serializers.IntegerField()
+
+
+class DatoFinancieroPeriodoSerializer(ResumenFinancieroSerializer):
+    periodo = serializers.DateField()
+
+
+class FinanzasResumenSerializer(serializers.Serializer):
+    resumen = ResumenFinancieroSerializer()
+    periodo_seleccionado = serializers.ChoiceField(
+        choices=['dia', 'semana', 'mes', 'ano']
+    )
+    datos = DatoFinancieroPeriodoSerializer(many=True)
