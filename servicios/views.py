@@ -1551,50 +1551,67 @@ class MercadoPagoWebhookAPIView(APIView):
             )
         except InvalidWebhookSignatureError:
             logger.warning(
-                "Webhook de Mercado Pago rechazado: firma inv\u00e1lida. "
+                "Webhook de Mercado Pago rechazado: firma inválida. "
                 "data_id=%s request_id_present=%s",
                 data_id,
                 bool(request_id),
             )
+
             return Response(
-                {"error": "Firma no v\u00e1lida."},
-                status=status.HTTP_401_UNAUTHORIZED,
+                {"error": "Firma no válida."}, status=status.HTTP_401_UNAUTHORIZED
             )
 
         partes = {}
+
         for parte in signature.split(","):
             clave, separador, valor = parte.strip().partition("=")
+
             if separador:
                 partes[clave] = valor
 
         ts = partes.get("ts")
+
         if not ts:
-            return Response(
-                {"error": "Timestamp inv\u00e1lido."},
-                status=status.HTTP_401_UNAUTHORIZED,
+            logger.warning(
+                "Webhook de Mercado Pago rechazado: timestamp ausente. " "data_id=%s",
+                data_id,
             )
 
+            return Response(
+                {"error": "Timestamp inválido."}, status=status.HTTP_401_UNAUTHORIZED
+            )
+
+        # Ventana de seguridad: máximo 5 minutos de antigüedad
+        # y máximo 1 minuto de tolerancia para timestamps futuros.
         try:
             timestamp_ms = int(ts) * 1000
         except (TypeError, ValueError):
+            logger.warning(
+                "Webhook de Mercado Pago rechazado: formato de timestamp inválido. "
+                "data_id=%s",
+                data_id,
+            )
+
             return Response(
-                {"error": "Timestamp inv\u00e1lido."},
-                status=status.HTTP_401_UNAUTHORIZED,
+                {"error": "Timestamp inválido."}, status=status.HTTP_401_UNAUTHORIZED
             )
 
         ahora_ms = int(timezone.now().timestamp() * 1000)
 
         if timestamp_ms < ahora_ms - 300000 or timestamp_ms > ahora_ms + 60000:
+            diferencia_ms = timestamp_ms - ahora_ms
+
             logger.warning(
                 "Webhook de Mercado Pago rechazado: timestamp fuera de ventana. "
-                "data_id=%s",
+                "data_id=%s diferencia_ms=%s",
                 data_id,
-            )
-            return Response(
-                {"error": "Notificaci\u00f3n fuera de la ventana temporal."},
-                status=status.HTTP_401_UNAUTHORIZED,
+                diferencia_ms,
             )
 
+            return Response(
+                {"error": "Notificación fuera de la ventana temporal."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
         if request.query_params.get('type') != 'order':
             return Response({'mensaje': 'Evento ignorado.'})
 
