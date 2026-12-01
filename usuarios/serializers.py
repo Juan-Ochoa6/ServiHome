@@ -230,7 +230,7 @@ class MiPerfilSerializer(serializers.ModelSerializer):
     )
     email = serializers.EmailField(
         source='usuario.email',
-        required=False
+        read_only=True
     )
     first_name = serializers.CharField(
         source='usuario.first_name',

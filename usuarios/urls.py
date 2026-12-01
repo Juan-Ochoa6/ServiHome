@@ -1,9 +1,10 @@
-from django.urls import path
+﻿from django.urls import path
 from . import views
 
 
 urlpatterns = [
     path('registro/', views.registrar_usuario, name='registro_usuario'),
+    path('email/verificar/', views.verificar_email, name='verificar-email'),
     path('mfa/configurar/', views.configurar_mfa, name='configurar_mfa'),
     path('mfa/verificar/', views.verificar_mfa, name='verificar_mfa'),
     path('login/', views.iniciar_sesion, name='iniciar_sesion'),
@@ -58,6 +59,11 @@ urlpatterns = [
         'profesionales/',
         views.listar_profesionales_disponibles,
         name='listar-profesionales-disponibles'
+    ),
+    path(
+        'email/verificar/',
+        views.verificar_email,
+        name='verificar-email'
     ),
 
 ]

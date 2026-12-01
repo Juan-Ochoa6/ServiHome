@@ -1,4 +1,3 @@
-
 .venv/
 __pycache__/
 *.py[cod]
@@ -19,3 +18,15 @@ private_media/
 
 # Credenciales privadas de Google
 credenciales/
+# Entorno QA y respaldos locales
+.env.qa
+respaldos_qa/
+# Entorno QA y respaldos locales
+.env.qa
+respaldos_qa/
+# Credenciales privadas de Google
+credenciales/
+
+# Entorno QA y respaldos locales
+.env.qa
+respaldos_qa/

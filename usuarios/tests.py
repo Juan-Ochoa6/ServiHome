@@ -1,4 +1,4 @@
-
+﻿
 import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from usuarios.models import DocumentoVerificacion
 import pyotp
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import User, Permission
 from django.core.signing import SignatureExpired
 from django.db import close_old_connections
 from django.test import TestCase, TransactionTestCase
@@ -24,7 +24,8 @@ from usuarios.models import (
 
 from usuarios.views import (
     validar_codigo_totp_unico,
-    generar_codigos_recuperacion
+    generar_codigos_recuperacion,
+    generar_token_email
 )
 
 
@@ -95,6 +96,45 @@ class LoginMFATests(TestCase):
 
         return respuesta.data['challenge']
 
+    def test_login_bloquea_usuario_con_correo_no_verificado(self):
+        perfil = self.usuario.perfil
+        perfil.email_verificado = False
+        perfil.email_pendiente = self.usuario.email
+        perfil.save()
+
+        respuesta = self.iniciar_sesion()
+
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertIn('verificar tu correo', respuesta.data['error'])
+        self.assertNotIn('challenge', respuesta.data)
+        self.assertNotIn('access', respuesta.data)
+        self.assertNotIn('refresh', respuesta.data)
+    def test_quinto_fallo_de_contrasena_bloquea_cuenta(self):
+        # Los primeros cinco intentos usan una contraseña incorrecta.
+        for _ in range(5):
+            respuesta = self.iniciar_sesion(
+                password='ContrasenaIncorrecta123!'
+            )
+            self.assertEqual(respuesta.status_code, 401)
+
+        # Incluso con la contraseña correcta, la cuenta está bloqueada.
+        respuesta = self.iniciar_sesion()
+
+        self.assertEqual(respuesta.status_code, 429)
+
+    def test_veinte_fallos_desde_una_ip_bloquean_la_ip(self):
+        # Simula veinte cuentas diferentes desde la misma IP.
+        for indice in range(20):
+            respuesta = self.iniciar_sesion(
+                username=f'usuario_ip_{indice}',
+                password='ContrasenaIncorrecta123!'
+            )
+            self.assertEqual(respuesta.status_code, 401)
+
+        # Una cuenta válida también queda limitada desde esa IP.
+        respuesta = self.iniciar_sesion()
+
+        self.assertEqual(respuesta.status_code, 429)
     # ==========================================
     # PRUEBAS DE CÓDIGOS DE RECUPERACIÓN
     # ==========================================
@@ -387,6 +427,7 @@ class LoginMFATests(TestCase):
 
         self.assertFalse(registro.utilizado)
 
+
     def test_codigo_recuperacion_mal_formado_es_rechazado(self):
         self.activar_mfa()
 
@@ -402,7 +443,7 @@ class LoginMFATests(TestCase):
             'A' * 32 + '!'
         ]
 
-        for codigo in codigos_invalidos:
+        for indice, codigo in enumerate(codigos_invalidos):
             respuesta = self.client.post(
                 self.url_mfa,
                 {
@@ -412,7 +453,11 @@ class LoginMFATests(TestCase):
                 format='json'
             )
 
-            self.assertEqual(respuesta.status_code, 400)
+            if indice < 4:
+                self.assertEqual(respuesta.status_code, 400)
+            else:
+                self.assertEqual(respuesta.status_code, 401)
+
 
     def test_login_totp_no_genera_codigos_nuevos_si_mfa_ya_esta_activo(self):
         self.activar_mfa()
@@ -541,7 +586,53 @@ class LoginMFATests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertTrue(respuesta.data['mfa_required'])
         self.assertIn('challenge', respuesta.data)
+    @patch(
+        'usuarios.views.validar_codigo_totp_unico',
+        return_value=True
+    )
+    def test_mfa_exitoso_reinicia_intentos_de_cuenta(self, mock_validar):
+        perfil = self.usuario.perfil
+        secret = pyotp.random_base32()
+        perfil.set_totp_secret(secret)
+        perfil.two_factor_enabled = True
+        perfil.save()
 
+        # Registrar intentos fallidos previos.
+        from usuarios.views import registrar_fallo_autenticacion
+
+        for _ in range(3):
+            registrar_fallo_autenticacion(
+                'cuenta',
+                self.usuario.username
+            )
+
+        respuesta_login = self.iniciar_sesion()
+        self.assertEqual(respuesta_login.status_code, 200)
+
+        respuesta_mfa = self.client.post(
+            self.url_mfa,
+            {
+                'challenge': respuesta_login.data['challenge'],
+                'codigo': '123456'
+            },
+            format='json'
+        )
+
+        self.assertEqual(respuesta_mfa.status_code, 200)
+        self.assertIn('access', respuesta_mfa.data)
+        self.assertIn('refresh', respuesta_mfa.data)
+
+        from usuarios.models import IntentoAutenticacion
+        clave = __import__('hashlib').sha256(
+            f'servihome:cuenta:{self.usuario.username.lower()}'.encode('utf-8')
+        ).hexdigest()
+
+        self.assertFalse(
+            IntentoAutenticacion.objects.filter(
+                tipo='cuenta',
+                clave=clave
+            ).exists()
+        )
     def test_verificacion_codigo_incorrecto(self):
         respuesta_login = self.iniciar_sesion()
         challenge = respuesta_login.data['challenge']
@@ -612,6 +703,34 @@ class LoginMFATests(TestCase):
         self.assertEqual(desafio.intentos_fallidos, 5)
         self.assertTrue(desafio.bloqueado)
 
+    @patch(
+        'usuarios.views.validar_codigo_totp_unico',
+        return_value=False
+    )
+    def test_fallos_mfa_tambien_bloquean_cuenta(self, mock_validar):
+        perfil = self.usuario.perfil
+        secret = pyotp.random_base32()
+        perfil.set_totp_secret(secret)
+        perfil.two_factor_enabled = True
+        perfil.save()
+
+        for _ in range(5):
+            respuesta_login = self.iniciar_sesion()
+            self.assertEqual(respuesta_login.status_code, 200)
+
+            respuesta_mfa = self.client.post(
+                self.url_mfa,
+                {
+                    'challenge': respuesta_login.data['challenge'],
+                    'codigo': '000000'
+                },
+                format='json'
+            )
+
+            self.assertEqual(respuesta_mfa.status_code, 400)
+
+        respuesta_bloqueada = self.iniciar_sesion()
+        self.assertEqual(respuesta_bloqueada.status_code, 429)
     @patch(
         'usuarios.views.validar_codigo_totp_unico',
         return_value=False
@@ -921,6 +1040,21 @@ class AdministracionProfesionalesTests(TestCase):
             password='ClaveAdmin123!',
             is_staff=True
         )
+        permisos = Permission.objects.filter(
+            content_type__app_label='usuarios',
+            codename__in=[
+                'view_documentoverificacion',
+                'change_documentoverificacion'
+            ]
+        )
+
+        self.usuario_admin.user_permissions.set(permisos)
+        permiso_ver = Permission.objects.get(
+            content_type__app_label='usuarios',
+            codename='view_documentoverificacion'
+        )
+
+        self.usuario_admin.user_permissions.add(permiso_ver)
 
         # Usuario normal
         self.usuario_normal = User.objects.create_user(
@@ -1273,8 +1407,94 @@ class RegistroUsuarioTests(TestCase):
         self.assertFalse(
             User.objects.filter(username='nuevo_usuario').exists()
         )
+    def preparar_verificacion(self):
+        usuario = User.objects.get(username='nuevo_usuario')
+        perfil = usuario.perfil
 
+        perfil.email_verificado = False
+        perfil.email_pendiente = usuario.email
+        perfil.save()
 
+        token = generar_token_email(
+            usuario.id,
+            usuario.email
+        )
+
+        return usuario, perfil, token
+
+    def test_verificacion_email_token_valido(self):
+        respuesta_registro = self.client.post(
+            self.url_registro,
+            self.datos_registro,
+            format='json'
+        )
+        self.assertEqual(respuesta_registro.status_code, 201)
+
+        usuario, perfil, token = self.preparar_verificacion()
+
+        respuesta = self.client.get(
+            '/api/usuarios/email/verificar/',
+            {'token': token}
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+
+        perfil.refresh_from_db()
+        self.assertTrue(perfil.email_verificado)
+        self.assertEqual(perfil.email_pendiente, '')
+
+    def test_verificacion_email_no_permite_reutilizar_token(self):
+        self.client.post(
+            self.url_registro,
+            self.datos_registro,
+            format='json'
+        )
+
+        usuario, perfil, token = self.preparar_verificacion()
+
+        primera = self.client.get(
+            '/api/usuarios/email/verificar/',
+            {'token': token}
+        )
+        segunda = self.client.get(
+            '/api/usuarios/email/verificar/',
+            {'token': token}
+        )
+
+        self.assertEqual(primera.status_code, 200)
+        self.assertEqual(segunda.status_code, 400)
+
+    @patch(
+        'usuarios.views.signing.loads',
+        side_effect=SignatureExpired
+    )
+    def test_verificacion_email_token_vencido(self, mock_loads):
+        respuesta = self.client.get(
+            '/api/usuarios/email/verificar/',
+            {'token': 'token-vencido'}
+        )
+
+        self.assertEqual(respuesta.status_code, 400)
+    @patch('servicios.notificaciones.enviar_correo')
+    def test_registro_solicita_envio_de_verificacion(self, mock_enviar):
+        mock_enviar.return_value = True
+
+        respuesta = self.client.post(
+            self.url_registro,
+            self.datos_registro,
+            format='json'
+        )
+
+        self.assertEqual(respuesta.status_code, 201)
+        mock_enviar.assert_called_once()
+
+        destinatario = mock_enviar.call_args.args[0]
+        asunto = mock_enviar.call_args.args[1]
+        mensaje = mock_enviar.call_args.args[2]
+
+        self.assertEqual(destinatario, 'nuevo@servihome.test')
+        self.assertIn('Verifica tu correo', asunto)
+        self.assertIn('/api/usuarios/email/verificar/', mensaje)
 class CambiarDisponibilidadTests(TestCase):
 
     def setUp(self):
@@ -1419,6 +1639,11 @@ class DocumentoVerificacionDescargaTests(TestCase):
             password='ClaveAdmin123!',
             is_staff=True
         )
+        permiso_ver = Permission.objects.get(
+            content_type__app_label='usuarios',
+            codename='view_documentoverificacion'
+        )
+        self.usuario_admin.user_permissions.add(permiso_ver)
 
         self.documento = DocumentoVerificacion.objects.create(
             perfil=self.usuario_propietario.perfil,
@@ -1461,7 +1686,18 @@ class DocumentoVerificacionDescargaTests(TestCase):
         respuesta = self.client.get(self.url)
 
         self.assertEqual(respuesta.status_code, 200)
+    def test_staff_sin_permiso_no_puede_descargar_documento(self):
+        usuario_staff = User.objects.create_user(
+            username='staff_sin_permiso',
+            password='ClaveStaff123!',
+            is_staff=True
+        )
 
+        self.client.force_authenticate(user=usuario_staff)
+
+        respuesta = self.client.get(self.url)
+
+        self.assertEqual(respuesta.status_code, 403)
     def test_usuario_sin_sesion_no_puede_descargar_documento(self):
         respuesta = self.client.get(self.url)
 
@@ -1553,6 +1789,14 @@ class DocumentosClientesTests(TestCase):
             password='ClaveAdmin123!',
             is_staff=True
         )
+        permisos = Permission.objects.filter(
+            content_type__app_label='usuarios',
+            codename__in=[
+                'view_documentoverificacion',
+                'change_documentoverificacion'
+            ]
+        )
+        self.usuario_admin.user_permissions.set(permisos)
 
         self.perfil = self.usuario_cliente.perfil
         self.perfil.rol = 'cliente'

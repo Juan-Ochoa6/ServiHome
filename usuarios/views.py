@@ -15,7 +15,7 @@ from django.contrib.auth import login as django_login
 from django.core import signing
 from django.core.exceptions import ImproperlyConfigured
 from django.core.signing import BadSignature, SignatureExpired
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.db.models import Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404, render, redirect
@@ -29,6 +29,7 @@ from rest_framework.permissions import (
     IsAuthenticated,
     AllowAny,
     IsAdminUser,
+    DjangoModelPermissions,
 )
 from rest_framework.response import Response
 
@@ -48,6 +49,7 @@ from .models import (
     DocumentoVerificacion,
     DesafioLogin,
     CodigoRecuperacionMFA,
+    IntentoAutenticacion,
 )
 
 from .serializers import (
@@ -57,13 +59,214 @@ from .serializers import (
     MiPerfilSerializer,
     ProfesionalDisponibleSerializer,
 )
-
+from django.urls import reverse
 
 User = get_user_model()
 
 # =========================================================
 # FUNCIONES AUXILIARES
 # =========================================================
+def generar_token_email(usuario_id, email):
+    return signing.dumps(
+        {
+            'usuario_id': usuario_id,
+            'email': email,
+            'proposito': 'verificacion_email'
+        },
+        salt='servihome.verificacion.email'
+    )
+
+
+def enviar_verificacion_email(request, usuario, email):
+    from servicios.notificaciones import enviar_correo
+
+    token = generar_token_email(usuario.id, email)
+    enlace = (
+        request.build_absolute_uri(reverse('verificar-email'))
+        + f'?token={token}'
+    )
+
+    mensaje = (
+        f'Hola {usuario.username},\n\n'
+        'Para verificar tu correo electrónico en ServiHome, '
+        'abre el siguiente enlace:\n\n'
+        f'{enlace}\n\n'
+        'Este enlace vence en 24 horas. '
+        'Si no solicitaste este registro, ignora este mensaje.'
+    )
+
+    return enviar_correo(
+        email,
+        'Verifica tu correo electrónico - ServiHome',
+        mensaje
+    )
+def generar_token_email(usuario_id, email):
+    return signing.dumps(
+        {
+            'usuario_id': usuario_id,
+            'email': email,
+            'proposito': 'verificacion_email'
+        },
+        salt='servihome.verificacion.email'
+    )
+
+
+def enviar_verificacion_email(request, usuario, email):
+    from servicios.notificaciones import enviar_correo
+
+    token = generar_token_email(usuario.id, email)
+
+    enlace = request.build_absolute_uri(
+        reverse('verificar-email')
+    ) + f'?token={token}'
+
+    mensaje = (
+        'Hola,\n\n'
+        'Para verificar tu correo electrónico en ServiHome, '
+        'abre el siguiente enlace:\n\n'
+        f'{enlace}\n\n'
+        'Este enlace vence en 24 horas.\n'
+        'Si no solicitaste esta verificación, ignora este mensaje.'
+    )
+
+    return enviar_correo(
+        email,
+        'Verifica tu correo electrónico - ServiHome',
+        mensaje
+    )
+# =========================================================
+# CONTROL GLOBAL DE INTENTOS DE AUTENTICACIÓN
+# =========================================================
+
+LIMITE_INTENTOS_CUENTA = 5
+LIMITE_INTENTOS_IP = 20
+DURACION_VENTANA_INTENTOS = 15
+DURACION_BLOQUEO_AUTENTICACION = 15
+
+
+def obtener_clave_intento(tipo, valor):
+    """Genera una clave irreversible para identificar cuenta o IP."""
+
+    valor_normalizado = str(valor).strip().lower()
+
+    contenido = f'servihome:{tipo}:{valor_normalizado}'
+
+    return hashlib.sha256(
+        contenido.encode('utf-8')
+    ).hexdigest()
+
+
+def obtener_ip_cliente(request):
+    """
+    Obtiene la IP de la conexión directa.
+
+    No confía en X-Forwarded-For porque solo debe utilizarse
+    cuando existe una configuración explícita de proxy confiable.
+    """
+
+    return request.META.get('REMOTE_ADDR') or 'desconocida'
+
+
+def autenticacion_bloqueada(tipo, valor):
+    """Comprueba si existe un bloqueo vigente."""
+
+    clave = obtener_clave_intento(tipo, valor)
+
+    registro = IntentoAutenticacion.objects.filter(
+        tipo=tipo,
+        clave=clave
+    ).first()
+
+    if not registro:
+        return False
+
+    ahora = timezone.now()
+
+    return bool(
+        registro.bloqueado_hasta
+        and registro.bloqueado_hasta > ahora
+    )
+
+
+def registrar_fallo_autenticacion(tipo, valor):
+    """Registra un fallo con protección ante solicitudes simultáneas."""
+
+    clave = obtener_clave_intento(tipo, valor)
+
+    limite = (
+        LIMITE_INTENTOS_CUENTA
+        if tipo == 'cuenta'
+        else LIMITE_INTENTOS_IP
+    )
+
+    ahora = timezone.now()
+
+    with transaction.atomic():
+
+        registro = IntentoAutenticacion.objects.filter(
+            tipo=tipo,
+            clave=clave
+        ).first()
+
+        if registro is None:
+            try:
+                with transaction.atomic():
+                    IntentoAutenticacion.objects.create(
+                        tipo=tipo,
+                        clave=clave,
+                        intentos=0,
+                        ventana_inicio=ahora
+                    )
+            except IntegrityError:
+                # Otra solicitud creó el registro simultáneamente.
+                pass
+
+        registro = IntentoAutenticacion.objects.select_for_update().get(
+            tipo=tipo,
+            clave=clave
+        )
+
+        # Primero respetar cualquier bloqueo todavía vigente.
+        if registro.bloqueado_hasta and registro.bloqueado_hasta > ahora:
+            return True
+
+        # Reiniciar la ventana únicamente cuando haya expirado.
+        if (
+            registro.ventana_inicio
+            + timezone.timedelta(minutes=DURACION_VENTANA_INTENTOS)
+            <= ahora
+        ):
+            registro.intentos = 0
+            registro.ventana_inicio = ahora
+            registro.bloqueado_hasta = None
+
+        registro.intentos += 1
+
+        if registro.intentos >= limite:
+            registro.bloqueado_hasta = ahora + timezone.timedelta(
+                minutes=DURACION_BLOQUEO_AUTENTICACION
+            )
+
+        registro.save()
+
+        return bool(
+            registro.bloqueado_hasta
+            and registro.bloqueado_hasta > ahora
+        )
+
+
+def reiniciar_intentos_cuenta(username):
+    """Reinicia los fallos de cuenta tras completar MFA."""
+
+    clave = obtener_clave_intento('cuenta', username)
+
+    IntentoAutenticacion.objects.filter(
+        tipo='cuenta',
+        clave=clave
+    ).delete()
+
+
+
 def exigir_profesional_aprobado(perfil):
     if (
         perfil.rol == 'profesional'
@@ -490,6 +693,30 @@ def iniciar_sesion(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    ip_cliente = obtener_ip_cliente(request)
+
+    # Comprobar bloqueos globales antes de autenticar.
+    cuenta_bloqueada = autenticacion_bloqueada(
+        'cuenta',
+        username
+    )
+
+    ip_bloqueada = autenticacion_bloqueada(
+        'ip',
+        ip_cliente
+    )
+
+    if cuenta_bloqueada or ip_bloqueada:
+        return Response(
+            {
+                'error': (
+                    'Demasiados intentos de autenticación. '
+                    'Inténtalo nuevamente en 15 minutos.'
+                )
+            },
+            status=status.HTTP_429_TOO_MANY_REQUESTS
+        )
+
     usuario = authenticate(
         request,
         username=username,
@@ -497,6 +724,16 @@ def iniciar_sesion(request):
     )
 
     if usuario is None:
+        registrar_fallo_autenticacion(
+            'cuenta',
+            username
+        )
+
+        registrar_fallo_autenticacion(
+            'ip',
+            ip_cliente
+        )
+
         return Response(
             {'error': 'Usuario o contraseña incorrectos.'},
             status=status.HTTP_401_UNAUTHORIZED
@@ -509,6 +746,19 @@ def iniciar_sesion(request):
         )
 
     perfil = usuario.perfil
+
+    # Exigir verificación del correo antes de iniciar MFA.
+    if not perfil.email_verificado:
+        return Response(
+            {
+                'error': (
+                    'Debes verificar tu correo electrónico '
+                    'antes de iniciar sesión.'
+                )
+            },
+            status=status.HTTP_403_FORBIDDEN
+        )
+
     if usuario.is_superuser or usuario.is_staff:
         rol = 'administrador'
     else:
@@ -600,11 +850,7 @@ def verificar_codigo_login(request):
         )
     )
 
-    if not es_totp and not es_recuperacion:
-        return Response(
-            {'error': 'El formato del código es incorrecto.'},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+
 
     # 3. Validar el desafío firmado.
     try:
@@ -675,7 +921,21 @@ def verificar_codigo_login(request):
                 {'error': 'Esta cuenta está desactivada.'},
                 status=status.HTTP_403_FORBIDDEN
             )
+        ip_cliente = obtener_ip_cliente(request)
 
+        if (
+            autenticacion_bloqueada('cuenta', usuario.username)
+            or autenticacion_bloqueada('ip', ip_cliente)
+        ):
+            return Response(
+                {
+                    'error': (
+                        'Demasiados intentos de autenticación. '
+                        'Inténtalo nuevamente en 15 minutos.'
+                    )
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
         # 6. Validar TOTP o código de recuperación.
         codigo_valido = False
 
@@ -709,7 +969,15 @@ def verificar_codigo_login(request):
 
         # 7. Controlar los intentos fallidos.
         if not codigo_valido:
+            registrar_fallo_autenticacion(
+                'cuenta',
+                usuario.username
+            )
 
+            registrar_fallo_autenticacion(
+                'ip',
+                ip_cliente
+            )
             desafio.intentos_fallidos += 1
 
             if desafio.intentos_fallidos >= 5:
@@ -749,8 +1017,8 @@ def verificar_codigo_login(request):
             )
         else:
             codigos_recuperacion = None
+        reiniciar_intentos_cuenta(usuario.username)
 
-        # 10. Generar JWT.
         # 10. Generar JWT.
         refresh = RefreshToken.for_user(usuario)
 
@@ -791,6 +1059,91 @@ def verificar_codigo_login(request):
         400: OpenApiResponse(description='Datos de registro inválidos.')
     }
 )
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+
+def verificar_email(request):
+    token = request.query_params.get('token', '')
+
+    if not token:
+        return Response(
+            {'error': 'Token no proporcionado.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        datos = signing.loads(
+            token,
+            salt='servihome.verificacion.email',
+            max_age=86400
+        )
+    except (BadSignature, SignatureExpired):
+        return Response(
+            {'error': 'El enlace es inválido o ha vencido.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if datos.get('proposito') != 'verificacion_email':
+        return Response(
+            {'error': 'Token inválido.'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        with transaction.atomic():
+            usuario = User.objects.select_for_update().get(
+                pk=datos.get('usuario_id')
+            )
+            perfil = Perfil.objects.select_for_update().get(
+                usuario=usuario
+            )
+
+            email = datos.get('email', '').strip().lower()
+
+            if not email or perfil.email_pendiente.lower() != email:
+                return Response(
+                    {'error': 'El enlace ya fue utilizado o no corresponde.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if User.objects.filter(
+                email__iexact=email
+            ).exclude(pk=usuario.pk).exists():
+                return Response(
+                    {'error': 'Este correo ya está registrado.'},
+                    status=status.HTTP_409_CONFLICT
+                )
+
+            usuario.email = email
+            usuario.save(update_fields=['email'])
+
+            perfil.email_verificado = True
+            perfil.email_pendiente = ''
+            perfil.save(update_fields=[
+                'email_verificado',
+                'email_pendiente'
+            ])
+
+    except (User.DoesNotExist, Perfil.DoesNotExist):
+        return Response(
+            {'error': 'Usuario no encontrado.'},
+            status=status.HTTP_404_NOT_FOUND
+        )
+
+    return Response({
+        'mensaje': 'Correo electrónico verificado correctamente.'
+    })
+@extend_schema(
+    tags=['Usuarios'],
+    summary='Registrar usuario',
+    description='Registra un cliente o profesional en ServiHome.',
+    request=RegistroUsuarioSerializer,
+    responses={
+        201: OpenApiResponse(description='Usuario registrado correctamente.'),
+        400: OpenApiResponse(description='Datos de registro inválidos.')
+    }
+)
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def registrar_usuario(request):
@@ -799,6 +1152,17 @@ def registrar_usuario(request):
     if serializer.is_valid():
         usuario = serializer.save()
         perfil = Perfil.objects.get(usuario=usuario)
+        perfil.email_verificado = False
+        perfil.email_pendiente = usuario.email
+        perfil.save(
+            update_fields=['email_verificado', 'email_pendiente']
+        )
+
+        enviar_verificacion_email(
+            request,
+            usuario,
+            usuario.email
+        )
 
         return Response(
             {
@@ -1163,18 +1527,27 @@ class DocumentoVerificacionDescargaAPIView(generics.GenericAPIView):
             pk=pk
         )
 
-        # Solo el administrador o el propietario cliente/profesional.
-        if not request.user.is_staff:
-            perfil = getattr(request.user, 'perfil', None)
+        # El propietario puede descargar su propio documento.
+        perfil = getattr(request.user, 'perfil', None)
 
-            if (
-                perfil is None
-                or perfil.rol not in ['cliente', 'profesional']
-                or documento.perfil.usuario_id != request.user.id
-            ):
-                raise PermissionDenied(
-                    'No tienes permiso para descargar este documento.'
-                )
+        es_propietario = (
+            perfil is not None
+            and perfil.rol in ['cliente', 'profesional']
+            and documento.perfil.usuario_id == request.user.id
+        )
+
+        # El administrador necesita permiso específico.
+        es_admin_autorizado = (
+            request.user.is_staff
+            and request.user.has_perm(
+                'usuarios.view_documentoverificacion'
+            )
+        )
+
+        if not es_propietario and not es_admin_autorizado:
+            raise PermissionDenied(
+                'No tienes permiso para descargar este documento.'
+            )
 
         # Verificar que el archivo exista físicamente.
         if not documento.archivo or not documento.archivo.storage.exists(
@@ -1196,7 +1569,7 @@ class DocumentoVerificacionDescargaAPIView(generics.GenericAPIView):
 
 class AdminDocumentosVerificacionAPIView(generics.ListAPIView):
     serializer_class = AdminDocumentoVerificacionSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminUser, DjangoModelPermissions]
 
     def get_queryset(self):
         queryset = DocumentoVerificacion.objects.select_related(
@@ -1212,7 +1585,7 @@ class AdminDocumentosVerificacionAPIView(generics.ListAPIView):
 class AdminDocumentoVerificacionDetailAPIView(generics.UpdateAPIView):
     queryset = DocumentoVerificacion.objects.select_related('perfil')
     serializer_class = AdminDocumentoVerificacionSerializer
-    permission_classes = [IsAdminUser]
+    permission_classes = [IsAdminUser, DjangoModelPermissions]
     http_method_names = ['patch']
 
 
