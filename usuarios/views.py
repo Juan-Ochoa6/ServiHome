@@ -986,15 +986,24 @@ def cambiar_estado_profesional(request, pk):
     tags=['Profesionales'],
     summary='Activar o pausar disponibilidad',
     description='Permite al profesional cambiar su disponibilidad.',
-    request={
-        'application/json': {
-            'type': 'object',
-            'properties': {
-                'disponible': {'type': 'boolean'}
+    request=inline_serializer(
+        name='CambiarDisponibilidadRequest',
+        fields={
+            'disponible': serializers.BooleanField()
+        },
+    ),
+    responses={
+        200: inline_serializer(
+            name='CambiarDisponibilidadResponse',
+            fields={
+                'mensaje': serializers.CharField(),
+                'disponible': serializers.BooleanField(),
             },
-            'required': ['disponible']
-        }
-    }
+        ),
+        400: OpenApiResponse(description='Datos inválidos.'),
+        403: OpenApiResponse(description='Acceso no permitido.'),
+        404: OpenApiResponse(description='Perfil no encontrado.'),
+    },
 )
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
@@ -1052,6 +1061,8 @@ def cambiar_disponibilidad(request):
             description='ID del servicio que desea contratar el cliente.'
         )
     ],
+    request=None,
+    responses={200: ProfesionalDisponibleSerializer(many=True)},
 )
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -1153,8 +1164,15 @@ class MisDocumentosVerificacionAPIView(generics.ListCreateAPIView):
 
         serializer.save(perfil=perfil)
 class DocumentoVerificacionDescargaAPIView(generics.GenericAPIView):
+    serializer_class = DocumentoVerificacionSerializer
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(description='Archivo del documento.'),
+            404: OpenApiResponse(description='Archivo no disponible.'),
+        }
+    )
     def get(self, request, pk):
         documento = get_object_or_404(
             DocumentoVerificacion.objects.select_related(
@@ -1239,8 +1257,23 @@ class AdminDocumentoVerificacionDetailAPIView(generics.UpdateAPIView):
             perfil.save(update_fields=campos_actualizados)
 
 class MiVerificacionAPIView(generics.GenericAPIView):
+    serializer_class = DocumentoVerificacionSerializer
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=None,
+        responses={
+            200: inline_serializer(
+                name='MiVerificacionResponse',
+                fields={
+                    'estado_verificacion': serializers.CharField(),
+                    'estado_identidad': serializers.CharField(),
+                    'disponible': serializers.BooleanField(),
+                    'documentos': DocumentoVerificacionSerializer(many=True),
+                },
+            )
+        },
+    )
     def get(self, request):
         perfil = Perfil.objects.get(usuario=request.user)
 

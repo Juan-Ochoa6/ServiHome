@@ -1,6 +1,6 @@
 from django.db import transaction
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from rest_framework import generics, status
+from rest_framework import generics, status, serializers
 from rest_framework.views import APIView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.response import Response
@@ -15,6 +15,8 @@ from drf_spectacular.utils import (
     extend_schema,
     OpenApiResponse,
     OpenApiParameter,
+    OpenApiTypes,
+    inline_serializer,
 )
 from django.db.models import Q
 from django.db.models import Avg, Count
@@ -77,6 +79,8 @@ from .serializers import (
     IncidenteSerializer,
     IncidenteAdminSerializer,
     ConsentimientoCookiesSerializer,
+    EstadisticasGeneralesSerializer,
+    FinanzasResumenSerializer,
 )
 import mercadopago
 import uuid
@@ -327,6 +331,29 @@ class SolicitudDetailAPIView(generics.RetrieveAPIView):
 class SolicitudEstadoAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        summary='Actualizar estado de una solicitud',
+        request=inline_serializer(
+            name='SolicitudEstadoRequest',
+            fields={
+                'estado': serializers.ChoiceField(
+                    choices=['rechazada', 'aceptada', 'en_proceso',
+                             'completada', 'cancelada']
+                ),
+                'codigo': serializers.CharField(required=False),
+            },
+        ),
+        responses={
+            200: inline_serializer(
+                name='SolicitudEstadoResponse',
+                fields={
+                    'mensaje': serializers.CharField(),
+                    'solicitud_id': serializers.IntegerField(),
+                    'estado': serializers.CharField(),
+                },
+            ),
+        },
+    )
     def patch(self, request, pk):
         try:
             perfil = Perfil.objects.get(usuario=request.user)
@@ -716,6 +743,10 @@ class PropuestaPrecioListCreateAPIView(APIView):
 
         return solicitud, perfil
 
+    @extend_schema(
+        summary='Listar propuestas de precio de una solicitud',
+        responses={200: PropuestaPrecioSerializer(many=True)},
+    )
     def get(self, request, pk):
         with transaction.atomic():
             solicitud, perfil = self.get_solicitud_y_perfil(
@@ -739,10 +770,15 @@ class PropuestaPrecioListCreateAPIView(APIView):
 
             return Response(serializer.data)
     @extend_schema(
+        summary='Enviar una propuesta de precio',
         request=PropuestaPrecioSerializer,
         responses={
-            201: OpenApiResponse(
-                response=PropuestaPrecioSerializer
+            201: inline_serializer(
+                name='PropuestaPrecioCreateResponse',
+                fields={
+                    'mensaje': serializers.CharField(),
+                    'propuesta': PropuestaPrecioSerializer(),
+                },
             ),
         },
     )
@@ -838,6 +874,26 @@ class PropuestaPrecioListCreateAPIView(APIView):
 class PropuestaPrecioRespuestaAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        summary='Aceptar o rechazar una propuesta de precio',
+        request=inline_serializer(
+            name='PropuestaPrecioRespuestaRequest',
+            fields={
+                'accion': serializers.ChoiceField(
+                    choices=['aceptar', 'rechazar']
+                ),
+            },
+        ),
+        responses={
+            200: inline_serializer(
+                name='PropuestaPrecioRespuestaResponse',
+                fields={
+                    'mensaje': serializers.CharField(),
+                    'propuesta': PropuestaPrecioSerializer(),
+                },
+            ),
+        },
+    )
     def patch(self, request, pk, propuesta_id):
         accion = request.data.get('accion')
 
@@ -1239,6 +1295,19 @@ class ReputacionProfesionalAPIView(APIView):
 
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        summary='Consultar reputación de un profesional',
+        responses={
+            200: inline_serializer(
+                name='ReputacionProfesionalResponse',
+                fields={
+                    'profesional_id': serializers.IntegerField(),
+                    'promedio_calificacion': serializers.FloatField(),
+                    'total_resenas': serializers.IntegerField(),
+                },
+            ),
+        },
+    )
     def get(self, request, profesional_id):
 
         profesional = get_object_or_404(
@@ -1319,6 +1388,26 @@ class PagoMercadoPagoCreateAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        summary='Crear una orden de pago en Mercado Pago',
+        request=None,
+        responses={
+            201: inline_serializer(
+                name='PagoMercadoPagoCreateResponse',
+                fields={
+                    'pago_id': serializers.IntegerField(),
+                    'order_id': serializers.CharField(required=False),
+                    'checkout_url': serializers.URLField(),
+                },
+            ),
+            502: OpenApiResponse(
+                description='Error al crear o consultar la orden de pago.',
+            ),
+            503: OpenApiResponse(
+                description='La pasarela de pagos no está configurada.',
+            ),
+        },
+    )
     def post(self, request, pk):
 
         perfil = get_object_or_404(
@@ -1522,6 +1611,23 @@ class MercadoPagoWebhookAPIView(APIView):
 
     permission_classes = [AllowAny]
 
+    @extend_schema(
+        summary='Procesar notificaciones de Mercado Pago',
+        request=None,
+        description=(
+            'Valida la firma y vigencia de la notificación, verifica '
+            'la referencia y el monto de la orden, y actualiza el pago.'
+        ),
+        responses={
+            200: OpenApiResponse(
+                description='Notificación procesada o evento ignorado.',
+            ),
+            400: OpenApiResponse(description='Notificación inválida.'),
+            401: OpenApiResponse(description='Firma o timestamp inválido.'),
+            502: OpenApiResponse(description='Error procesando la notificación.'),
+            503: OpenApiResponse(description='Webhook no configurado.'),
+        },
+    )
     def post(self, request):
 
         secret = settings.MERCADOPAGO_WEBHOOK_SECRET
@@ -1751,6 +1857,24 @@ class MisPagosListAPIView(generics.ListAPIView):
         )
 
 
+@extend_schema(
+    summary='Actualizar estado de un pago',
+    description=(
+        'Actualiza el estado de un pago. Desde pendiente se permite '
+        'pagado o fallido; desde pagado se permite reembolsado. '
+        'Los pagos por pasarela solo se confirman mediante el webhook '
+        'verificado de Mercado Pago.'
+    ),
+    request=inline_serializer(
+        name='PagoEstadoRequest',
+        fields={
+            'estado': serializers.ChoiceField(
+                choices=['pendiente', 'pagado', 'fallido', 'reembolsado']
+            ),
+        },
+    ),
+    responses={200: PagoSerializer},
+)
 class PagoEstadoAPIView(APIView):
 
     permission_classes = [IsAdminUser]
@@ -1795,17 +1919,17 @@ class PagoEstadoAPIView(APIView):
             status=status.HTTP_200_OK
         )
 @extend_schema(
-    summary='Consultar resumen financiero de ServiHome',
-    description='Consulta los ingresos y comisiones agrupados por periodo.',
-    parameters=[
-        OpenApiParameter(
-            name='periodo',
-            description='Periodo de agrupación de los datos.',
-            required=False,
-            type=str,
-            enum=['dia', 'semana', 'mes', 'ano'],
-        )
-    ],
+    summary='Descargar factura PDF de un pago',
+    description=(
+        'Permite descargar la factura en PDF de un pago confirmado. '
+        'Solo puede acceder el cliente o profesional titular, o un administrador.'
+    ),
+    responses={
+        200: OpenApiResponse(
+            response=OpenApiTypes.BINARY,
+            description='Archivo PDF de la factura.',
+        ),
+    },
 )
 class FacturaPDFAPIView(APIView):
     permission_classes = [IsAuthenticated]
@@ -2009,6 +2133,24 @@ class EsAdminOFinanzas(BasePermission):
             request.user.is_staff
             or (perfil and perfil.rol == 'finanzas')
         )
+@extend_schema(
+    tags=['Finanzas'],
+    summary='Consultar resumen financiero',
+    description=(
+        'Devuelve los totales financieros y su agrupacion '
+        'por el periodo seleccionado.'
+    ),
+    parameters=[
+        OpenApiParameter(
+            name='periodo',
+            description='Periodo de agrupacion de los datos.',
+            required=False,
+            type=str,
+            enum=['dia', 'semana', 'mes', 'ano'],
+        )
+    ],
+    responses={200: FinanzasResumenSerializer},
+)
 class FinanzasResumenAPIView(APIView):
     permission_classes = [EsAdminOFinanzas]
 
@@ -2095,6 +2237,15 @@ class FinanzasResumenAPIView(APIView):
             'datos': resultados,
         })
 
+@extend_schema(
+    tags=['Estadisticas'],
+    summary='Consultar estadisticas generales',
+    description=(
+        'Devuelve resumen de solicitudes, profesionales, ofertas '
+        'y servicios mas solicitados.'
+    ),
+    responses={200: EstadisticasGeneralesSerializer},
+)
 class EstadisticasGeneralesAPIView(APIView):
     permission_classes = [EsAdminOFinanzas]
 
@@ -2313,6 +2464,16 @@ class IncidenteAdminDetailAPIView(generics.UpdateAPIView):
             )
 
 
+@extend_schema(
+    tags=['Privacidad'],
+    summary='Registrar consentimiento de cookies',
+    description=(
+        'Registra las preferencias de cookies del visitante. '
+        'Las cookies necesarias deben permanecer activadas.'
+    ),
+    request=ConsentimientoCookiesSerializer,
+    responses={201: ConsentimientoCookiesSerializer},
+)
 class ConsentimientoCookiesAPIView(APIView):
     authentication_classes = [JWTAuthentication]
     permission_classes = [AllowAny]
