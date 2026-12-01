@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
@@ -160,6 +161,7 @@ class DocumentoVerificacionSerializer(serializers.ModelSerializer):
         archivo.seek(0)
         return archivo
 
+    @extend_schema_field(serializers.CharField())
     def get_url_descarga(self, obj):
         return f'/api/usuarios/documentos/{obj.pk}/descargar/'
 
@@ -197,6 +199,7 @@ class AdminDocumentoVerificacionSerializer(serializers.ModelSerializer):
 
     url_descarga = serializers.SerializerMethodField()
 
+    @extend_schema_field(serializers.CharField())
     def get_url_descarga(self, obj):
         return f'/api/usuarios/documentos/{obj.pk}/descargar/'
 

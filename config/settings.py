@@ -192,6 +192,17 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    "ENUM_NAME_OVERRIDES": {
+        "TipoIncidenteEnum": "servicios.models.Incidente.TIPOS",
+        "TipoDocumentoVerificacionEnum": "usuarios.models.DocumentoVerificacion.TIPOS_DOCUMENTO",
+        "EstadoServicioProfesionalEnum": "servicios.models.ServicioProfesional.ESTADOS_APROBACION",
+        "EstadoSolicitudEnum": "servicios.models.SolicitudServicio.ESTADOS",
+        "EstadoPropuestaPrecioEnum": "servicios.models.PropuestaPrecio.ESTADOS",
+        "EstadoPagoEnum": "servicios.models.Pago.ESTADOS",
+        "EstadoIncidenteEnum": "servicios.models.Incidente.ESTADOS",
+        "EstadoVerificacionEnum": "usuarios.models.Perfil.ESTADOS_VERIFICACION",
+        "EstadoDocumentoVerificacionEnum": "usuarios.models.DocumentoVerificacion.ESTADOS",
+    },
 }
 STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT", str(BASE_DIR)))
 
