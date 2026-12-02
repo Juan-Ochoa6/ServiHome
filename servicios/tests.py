@@ -350,6 +350,118 @@ class SolicitudPermisosTests(APITestCase):
             cantidad_antes + 1
         )
 
+    def test_cliente_puede_crear_solicitud_con_coordenadas(self):
+        self.client.force_authenticate(user=self.usuario_cliente)
+
+        datos = {
+            'profesional': self.profesional1.pk,
+            'servicio': self.servicio.pk,
+            'descripcion': 'Solicitud con ubicación',
+            'direccion_servicio': 'Bogotá',
+            'fecha_solicitada': (
+                timezone.now() + timedelta(days=3)
+            ).isoformat(),
+            'latitud': 4.7110,
+            'longitud': -74.0721,
+        }
+
+        respuesta = self.client.post(
+            self.url_solicitudes,
+            datos,
+            format='json'
+        )
+
+        self.assertEqual(
+            respuesta.status_code,
+            status.HTTP_201_CREATED,
+            respuesta.data
+        )
+
+        nueva = SolicitudServicio.objects.latest('id')
+        self.assertAlmostEqual(float(nueva.latitud), 4.7110)
+        self.assertAlmostEqual(float(nueva.longitud), -74.0721)
+
+    def test_cliente_no_puede_crear_solicitud_con_latitud_invalida(self):
+        self.client.force_authenticate(user=self.usuario_cliente)
+
+        datos = {
+            'profesional': self.profesional1.pk,
+            'servicio': self.servicio.pk,
+            'descripcion': 'Latitud inválida',
+            'direccion_servicio': 'Bogotá',
+            'fecha_solicitada': (
+                timezone.now() + timedelta(days=3)
+            ).isoformat(),
+            'latitud': 91,
+            'longitud': -74.0721,
+        }
+
+        respuesta = self.client.post(
+            self.url_solicitudes,
+            datos,
+            format='json'
+        )
+
+        self.assertEqual(
+            respuesta.status_code,
+            status.HTTP_400_BAD_REQUEST
+        )
+
+    def test_cliente_no_puede_crear_solicitud_con_longitud_invalida(self):
+        self.client.force_authenticate(user=self.usuario_cliente)
+
+        datos = {
+            'profesional': self.profesional1.pk,
+            'servicio': self.servicio.pk,
+            'descripcion': 'Longitud inválida',
+            'direccion_servicio': 'Bogotá',
+            'fecha_solicitada': (
+                timezone.now() + timedelta(days=3)
+            ).isoformat(),
+            'latitud': 4.7110,
+            'longitud': -181,
+        }
+
+        respuesta = self.client.post(
+            self.url_solicitudes,
+            datos,
+            format='json'
+        )
+
+        self.assertEqual(
+            respuesta.status_code,
+            status.HTTP_400_BAD_REQUEST
+        )
+
+    def test_cliente_puede_crear_solicitud_sin_coordenadas(self):
+        self.client.force_authenticate(user=self.usuario_cliente)
+
+        datos = {
+            'profesional': self.profesional1.pk,
+            'servicio': self.servicio.pk,
+            'descripcion': 'Solicitud sin ubicación',
+            'direccion_servicio': 'Bogotá',
+            'fecha_solicitada': (
+                timezone.now() + timedelta(days=3)
+            ).isoformat(),
+        }
+
+        respuesta = self.client.post(
+            self.url_solicitudes,
+            datos,
+            format='json'
+        )
+
+        self.assertEqual(
+            respuesta.status_code,
+            status.HTTP_201_CREATED,
+            respuesta.data
+        )
+
+        nueva = SolicitudServicio.objects.latest('id')
+        self.assertIsNone(nueva.latitud)
+        self.assertIsNone(nueva.longitud)
+
     def test_cliente_puede_aceptar_precio_publicado_al_crear_solicitud(self):
         self.client.force_authenticate(
             user=self.usuario_cliente

@@ -1253,3 +1253,25 @@ a.boton-contactar, a.boton-secundario { text-decoration: none; }
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Selector de ubicaci?n OpenStreetMap */
+.selector-mapa {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.selector-mapa > p {
+  margin-bottom: 10px;
+}
+
+.selector-mapa .leaflet-container {
+  z-index: 0;
+}
+
+.coordenadas-mapa {
+  margin-top: 10px;
+  color: #405047;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SelectorMapa from '../components/SelectorMapa.jsx';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ErrorApi } from '../services/api.js';
 import { crearSolicitud, listarOfertas } from '../services/catalogo.js';
@@ -43,6 +44,7 @@ function NuevaSolicitud() {
   const [enviando, setEnviando] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState('');
   const [fechaMinima] = useState(calcularFechaMinima);
+  const [ubicacion, setUbicacion] = useState(null);
 
   const oferta = datos?.find((item) => item.id === Number(id));
 
@@ -97,6 +99,8 @@ function NuevaSolicitud() {
         direccion_servicio: solicitud.direccion.trim(),
         fecha_solicitada: new Date(solicitud.fecha).toISOString(),
         aceptar_precio_publicado: aceptarPrecioPublicado,
+        latitud: ubicacion?.lat ?? null,
+        longitud: ubicacion?.lng ?? null,
       });
       navigate('/solicitudes');
     } catch (err) {
@@ -159,6 +163,12 @@ function NuevaSolicitud() {
             <dd>{solicitud.descripcion}</dd>
             <dt>Dirección</dt>
             <dd>{solicitud.direccion}</dd>
+            <dt>Coordenadas del servicio</dt>
+            <dd>
+              {ubicacion
+                ? `${ubicacion.lat}, ${ubicacion.lng}`
+                : 'No se seleccionó ubicación en el mapa'}
+            </dd>
             <dt>Fecha y hora</dt>
             <dd>{solicitud.fecha.replace('T', ' ')}</dd>
           </dl>
@@ -240,6 +250,14 @@ function NuevaSolicitud() {
               placeholder="Calle, número, barrio o apartamento"
               maxLength={250}
               required
+            />
+          </div>
+
+          <div className="campo-formulario">
+            <label>Ubicación exacta del servicio</label>
+            <SelectorMapa
+              posicion={ubicacion}
+              onSeleccionar={setUbicacion}
             />
           </div>
 

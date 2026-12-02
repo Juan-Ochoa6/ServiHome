@@ -107,6 +107,8 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
             'servicio_nombre',
             'descripcion',
             'direccion_servicio',
+            'latitud',
+            'longitud',
             'fecha_solicitada',
             'estado',
             'estado_display',
@@ -135,18 +137,19 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
             )
 
         return fecha_solicitada
-    def validate_profesional(self, profesional):
-        if profesional.rol != 'profesional':
+    def validate_latitud(self, value):
+        if value is not None and not -90 <= value <= 90:
             raise serializers.ValidationError(
-                'El usuario seleccionado no es un profesional.'
+                'La latitud debe estar entre -90 y 90.'
             )
+        return value
 
-        if not profesional.disponible:
+    def validate_longitud(self, value):
+        if value is not None and not -180 <= value <= 180:
             raise serializers.ValidationError(
-                'El profesional no está disponible.'
+                'La longitud debe estar entre -180 y 180.'
             )
-
-        return profesional
+        return value
 
     def validate_servicio(self, servicio):
         if not servicio.activo:
