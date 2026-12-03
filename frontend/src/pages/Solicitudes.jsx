@@ -17,6 +17,7 @@ import PagoSolicitud from '../components/PagoSolicitud.jsx';
 import ReporteIncidente from '../components/ReporteIncidente.jsx';
 import ResenaSolicitud from '../components/ResenaSolicitud.jsx';
 import { useConfirmacion } from '../context/useConfirmacion.js';
+import MapaUbicacionServicio from '../components/MapaUbicacionServicio.jsx';
 
 const ESTADOS_CANCELABLES = ['pendiente', 'aceptada'];
 const ESTADOS_CON_INCIDENTE = ['aceptada', 'en_proceso', 'completada'];
@@ -171,6 +172,9 @@ function Solicitudes() {
                     </p>
                     <p>{solicitud.descripcion}</p>
                     <p className="solicitud-meta">📍 {solicitud.direccion_servicio}</p>
+                    {!esCliente && (
+                      <MapaUbicacionServicio solicitud={solicitud} />
+                    )}
                     <p className="solicitud-meta">🕒 {formatearFecha(solicitud.fecha_solicitada)}</p>
                     {solicitud.precio_acordado && (
                       <p className="solicitud-meta">

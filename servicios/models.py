@@ -166,6 +166,18 @@ class SolicitudServicio(models.Model):
 
     descripcion = models.TextField()
     direccion_servicio = models.CharField(max_length=255)
+    latitud = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True
+    )
+    longitud = models.DecimalField(
+        max_digits=10,
+        decimal_places=7,
+        null=True,
+        blank=True
+    )
     fecha_solicitada = models.DateTimeField()
 
     estado = models.CharField(
