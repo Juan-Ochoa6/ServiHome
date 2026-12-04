@@ -1,13 +1,13 @@
 
 import { Link } from 'react-router-dom';
 
-function Terminos() {
+function Terminos({ mostrarVolver = true }) {
   return (
     <section className="pagina-legal">
       <div className="legal-contenido">
         <span className="legal-etiqueta">SERVIHOME</span>
 
-        <h1>Términos y condiciones</h1>
+        <h1 id="titulo-modal-terminos">Términos y condiciones</h1>
 
         <p className="legal-actualizacion">
           Versión académica 1.0 | Noviembre de 2026
@@ -363,9 +363,11 @@ function Terminos() {
           el proyecto defina sus canales institucionales.
         </p>
 
-        <div className="legal-volver">
-          <Link to="/">Volver al inicio</Link>
-        </div>
+        {mostrarVolver && (
+          <div className="legal-volver">
+            <Link to="/">Volver al inicio</Link>
+          </div>
+        )}
       </div>
     </section>
   );
