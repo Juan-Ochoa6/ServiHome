@@ -66,6 +66,13 @@ function mensajeDeError(status, datos) {
 
   // Errores conocidos: mostramos mensajes seguros y claros.
   if (status === 401) {
+    // Si el backend proporciona un mensaje específico, lo mostramos.
+    if (datos && typeof datos === 'object') {
+      if (typeof datos.error === 'string') return traducir(datos.error);
+      if (typeof datos.detail === 'string') return traducir(datos.detail);
+    }
+
+    // Si no hay un mensaje específico, usamos el mensaje genérico.
     return 'Tu sesión expiró o no estás autenticado. Inicia sesión de nuevo.';
   }
 
