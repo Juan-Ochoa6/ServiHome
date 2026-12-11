@@ -266,7 +266,7 @@ function Solicitudes() {
 
                     {puedeReportar && <ReporteIncidente solicitud={solicitud} />}
 
-                    {abiertaAhora && (!esCliente || puedeNegociar) && (
+                    {abiertaAhora && (
                       <NegociacionPrecio
                         solicitud={solicitud}
                         miPerfilId={miPerfilId}
