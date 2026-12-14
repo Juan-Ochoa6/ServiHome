@@ -161,13 +161,27 @@ USE_TZ = True
 STATIC_URL = "static/"
 
 
-# Email - Gmail API mediante HTTPS
+# Email - Gmail API mediante HTTPS (respaldo)
 
 GMAIL_CLIENT_ID = os.getenv("GMAIL_CLIENT_ID", "")
 GMAIL_CLIENT_SECRET = os.getenv("GMAIL_CLIENT_SECRET", "")
 GMAIL_REFRESH_TOKEN = os.getenv("GMAIL_REFRESH_TOKEN", "")
 
-DEFAULT_FROM_EMAIL = os.getenv("GMAIL_FROM_EMAIL", "servihome.notificaciones@gmail.com")
+DEFAULT_FROM_EMAIL = os.getenv(
+    "GMAIL_FROM_EMAIL",
+    "servihome.notificaciones@gmail.com"
+)
+
+# Email - Brevo API (principal)
+
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+
+BREVO_FROM_EMAIL = os.getenv(
+    "BREVO_FROM_EMAIL",
+    "notificaciones@servihome.com.co"
+)
+
+BREVO_FROM_NAME = os.getenv("BREVO_FROM_NAME", "ServiHome")
 
 
 REST_FRAMEWORK = {

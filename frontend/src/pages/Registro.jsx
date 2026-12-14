@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ErrorApi, registrarUsuario } from '../services/api.js';
 import Campo from '../components/Campo.jsx';
 import Mensaje from '../components/Mensaje.jsx';
+import Terminos from './Terminos.jsx';
 
 const formularioInicial = {
   first_name: '',
@@ -16,6 +17,7 @@ const formularioInicial = {
 };
 
 function Registro() {
+  const [mostrarTerminos, setMostrarTerminos] = useState(false);
   const [datos, setDatos] = useState(formularioInicial);
   const [errores, setErrores] = useState({});
   const [errorGeneral, setErrorGeneral] = useState('');
@@ -25,6 +27,23 @@ function Registro() {
   const longitudValida = datos.password.length >= 8;
   const noEsSoloNumerica =
     datos.password.length > 0 && !/^\d+$/.test(datos.password);
+
+
+  useEffect(() => {
+    if (!mostrarTerminos) return;
+
+    function cerrarConEscape(evento) {
+      if (evento.key === 'Escape') {
+        setMostrarTerminos(false);
+      }
+    }
+
+    window.addEventListener('keydown', cerrarConEscape);
+
+    return () => {
+      window.removeEventListener('keydown', cerrarConEscape);
+    };
+  }, [mostrarTerminos]);
 
   function actualizar(evento) {
     const { name, value } = evento.target;
@@ -197,22 +216,26 @@ function Registro() {
           </Campo>
 
           <div className="registro-terminos">
-            <label>
-              <input
-                type="checkbox"
-                checked={aceptaTerminos}
-                onChange={(evento) => setAceptaTerminos(evento.target.checked)}
-                required
-              />
+            <input
+              id="acepta-terminos"
+              type="checkbox"
+              checked={aceptaTerminos}
+              onChange={(evento) => setAceptaTerminos(evento.target.checked)}
+              aria-label="He leído y acepto los términos y condiciones de ServiHome"
+              required
+            />
 
-              <span>
-                He leído y acepto los{' '}
-                <Link to="/terminos" target="_blank" rel="noopener noreferrer">
-                  Términos y condiciones
-                </Link>
-                {' '}de ServiHome.
-              </span>
-            </label>
+            <span>He leído y acepto los </span>
+
+            <button
+              type="button"
+              className="registro-terminos-enlace"
+              onClick={() => setMostrarTerminos(true)}
+            >
+              Términos y condiciones
+            </button>
+
+            <span> de ServiHome.</span>
           </div>
 
           <Mensaje tipo="error">{errorGeneral}</Mensaje>
@@ -230,6 +253,33 @@ function Registro() {
           ¿Ya tienes cuenta? <Link to="/login">Inicia sesión</Link>
         </p>
       </div>
+      {mostrarTerminos && (
+        <div
+          className="modal-terminos-overlay"
+          onClick={() => setMostrarTerminos(false)}
+        >
+          <div
+            className="modal-terminos"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-terminos"
+            onClick={(evento) => evento.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="modal-terminos-cerrar"
+              onClick={() => setMostrarTerminos(false)}
+              aria-label="Cerrar términos y condiciones"
+            >
+              ×
+            </button>
+
+            <div className="modal-terminos-contenido">
+              <Terminos mostrarVolver={false} />
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

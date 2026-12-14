@@ -111,6 +111,8 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
             'servicio_nombre',
             'descripcion',
             'direccion_servicio',
+            'latitud',
+            'longitud',
             'fecha_solicitada',
             'estado',
             'estado_display',
@@ -139,6 +141,21 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
             )
 
         return fecha_solicitada
+
+    def validate_latitud(self, value):
+        if value is not None and not -90 <= value <= 90:
+            raise serializers.ValidationError(
+                'La latitud debe estar entre -90 y 90.'
+            )
+        return value
+
+    def validate_longitud(self, value):
+        if value is not None and not -180 <= value <= 180:
+            raise serializers.ValidationError(
+                'La longitud debe estar entre -180 y 180.'
+            )
+        return value
+
     def validate_profesional(self, profesional):
         if profesional.rol != 'profesional':
             raise serializers.ValidationError(
@@ -161,6 +178,24 @@ class SolicitudServicioSerializer(serializers.ModelSerializer):
         return servicio
 
     def validate(self, attrs):
+        # La ubicación es opcional, pero sus dos coordenadas deben venir juntas.
+        # En actualizaciones parciales se considera el valor que ya tiene la instancia.
+        latitud = attrs.get(
+            'latitud',
+            getattr(self.instance, 'latitud', None)
+        )
+        longitud = attrs.get(
+            'longitud',
+            getattr(self.instance, 'longitud', None)
+        )
+
+        if (latitud is None) != (longitud is None):
+            raise serializers.ValidationError({
+                'ubicacion': (
+                    'Debes enviar latitud y longitud juntas, o dejar ambas vacías.'
+                )
+            })
+
         profesional = attrs.get('profesional')
         servicio = attrs.get('servicio')
 

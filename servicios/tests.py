@@ -7,6 +7,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from django.utils import timezone
 from usuarios.models import Perfil
+from servicios.serializers import SolicitudServicioSerializer
+from types import SimpleNamespace
 from servicios.models import (
     Categoria,
     Servicio,
@@ -21,6 +23,39 @@ from unittest.mock import patch, Mock
 from django.test import override_settings
 import hashlib
 import hmac
+
+
+class ValidacionCoordenadasTests(APITestCase):
+    def test_permite_ambas_coordenadas_vacias(self):
+        serializer = SolicitudServicioSerializer()
+        self.assertEqual(serializer.validate({}), {})
+
+    def test_permite_latitud_y_longitud_juntas(self):
+        serializer = SolicitudServicioSerializer()
+        attrs = {'latitud': Decimal('4.6149353'), 'longitud': Decimal('-74.1311442')}
+        self.assertEqual(serializer.validate(attrs), attrs)
+
+    def test_rechaza_latitud_sin_longitud(self):
+        serializer = SolicitudServicioSerializer()
+        with self.assertRaises(Exception) as error:
+            serializer.validate({'latitud': Decimal('4.6149353')})
+        self.assertIn('ubicacion', error.exception.detail)
+
+    def test_rechaza_longitud_sin_latitud(self):
+        serializer = SolicitudServicioSerializer()
+        with self.assertRaises(Exception) as error:
+            serializer.validate({'longitud': Decimal('-74.1311442')})
+        self.assertIn('ubicacion', error.exception.detail)
+
+    def test_actualizacion_parcial_conserva_coordenada_existente(self):
+        instancia = SimpleNamespace(
+            latitud=Decimal('4.6149353'),
+            longitud=Decimal('-74.1311442')
+        )
+        serializer = SolicitudServicioSerializer(instance=instancia)
+        self.assertEqual(serializer.validate({'descripcion': 'Actualización'}), {'descripcion': 'Actualización'})
+        with self.assertRaises(Exception):
+            serializer.validate({'longitud': None})
 
 
 class SolicitudPermisosTests(APITestCase):
@@ -516,20 +551,71 @@ class CodigosServicioTests(APITestCase):
 
         self.url_estado = f"/api/solicitudes/{self.solicitud.pk}/estado/"
 
-    def test_aceptar_propuesta_genera_codigo_inicio(self):
+    def test_cliente_y_profesional_pueden_consultar_propuestas(self):
+        # La propuesta debe estar disponible para ambas partes aunque exista
+        # un precio publicado/acordado inicialmente en la solicitud.
+        self.solicitud.precio_acordado = Decimal("60000.00")
+        self.solicitud.save(update_fields=["precio_acordado"])
+
+        for usuario in (self.usuario_cliente, self.usuario_profesional):
+            self.client.force_authenticate(user=usuario)
+            respuesta = self.client.get(
+                f"/api/solicitudes/{self.solicitud.pk}/propuestas/"
+            )
+
+            self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+            self.assertEqual(len(respuesta.data), 1)
+            self.assertEqual(respuesta.data[0]["id"], self.propuesta.pk)
+            self.assertEqual(
+                Decimal(str(respuesta.data[0]["precio"])),
+                self.propuesta.precio,
+            )
+            self.assertEqual(respuesta.data[0]["estado"], "pendiente")
+
+    def test_aceptar_propuesta_actualiza_precio_acordado_y_genera_codigo(self):
+        self.propuesta.precio = Decimal("70000.00")
+        self.propuesta.save(update_fields=["precio"])
+
+        # Simula el precio publicado inicial de $60.000.
+        self.solicitud.precio_acordado = Decimal("60000.00")
+        self.solicitud.save(update_fields=["precio_acordado"])
+
         self.client.force_authenticate(user=self.usuario_cliente)
 
         respuesta = self.client.patch(
             self.url_respuesta, {"accion": "aceptar"}, format="json"
         )
 
-        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
 
         self.solicitud.refresh_from_db()
+        self.propuesta.refresh_from_db()
 
         self.assertEqual(self.solicitud.estado, "aceptada")
+        self.assertEqual(self.solicitud.precio_acordado, Decimal("70000.00"))
+        self.assertEqual(self.propuesta.estado, "aceptada")
         self.assertEqual(len(self.solicitud.codigo_inicio), 6)
         self.assertTrue(self.solicitud.codigo_inicio.isdigit())
+
+    def test_rechazar_propuesta_no_cambia_precio_acordado(self):
+        self.solicitud.precio_acordado = Decimal("60000.00")
+        self.solicitud.save(update_fields=["precio_acordado"])
+
+        self.client.force_authenticate(user=self.usuario_cliente)
+
+        respuesta = self.client.patch(
+            self.url_respuesta, {"accion": "rechazar"}, format="json"
+        )
+
+        self.assertEqual(respuesta.status_code, status.HTTP_200_OK)
+
+        self.solicitud.refresh_from_db()
+        self.propuesta.refresh_from_db()
+
+        self.assertEqual(self.solicitud.estado, "pendiente")
+        self.assertEqual(self.solicitud.precio_acordado, Decimal("60000.00"))
+        self.assertEqual(self.propuesta.estado, "rechazada")
+
 
     def test_profesional_puede_aceptar_solicitud_con_precio_acordado(self):
         self.solicitud.precio_acordado = Decimal("50000.00")

@@ -7,6 +7,7 @@ import { formatearPrecio } from '../utils/formato.js';
 import EstadoCarga from '../components/EstadoCarga.jsx';
 import IconoCategoria from '../components/IconoCategoria.jsx';
 import Mensaje from '../components/Mensaje.jsx';
+import SelectorMapa from '../components/SelectorMapa.jsx';
 
 const solicitudInicial = {
   descripcion: '',
@@ -43,6 +44,7 @@ function NuevaSolicitud() {
   const [enviando, setEnviando] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState('');
   const [fechaMinima] = useState(calcularFechaMinima);
+  const [ubicacion, setUbicacion] = useState(null);
 
   const oferta = datos?.find((item) => item.id === Number(id));
 
@@ -95,6 +97,8 @@ function NuevaSolicitud() {
         servicio: oferta.servicio,
         descripcion: solicitud.descripcion.trim(),
         direccion_servicio: solicitud.direccion.trim(),
+        latitud: ubicacion?.lat ?? null,
+        longitud: ubicacion?.lng ?? null,
         fecha_solicitada: new Date(solicitud.fecha).toISOString(),
         aceptar_precio_publicado: aceptarPrecioPublicado,
       });
@@ -159,6 +163,12 @@ function NuevaSolicitud() {
             <dd>{solicitud.descripcion}</dd>
             <dt>Dirección</dt>
             <dd>{solicitud.direccion}</dd>
+            <dt>Ubicación en el mapa</dt>
+            <dd>
+              {ubicacion
+                ? `${ubicacion.lat}, ${ubicacion.lng}`
+                : 'No se seleccionó una ubicación en el mapa.'}
+            </dd>
             <dt>Fecha y hora</dt>
             <dd>{solicitud.fecha.replace('T', ' ')}</dd>
           </dl>
@@ -240,6 +250,14 @@ function NuevaSolicitud() {
               placeholder="Calle, número, barrio o apartamento"
               maxLength={250}
               required
+            />
+          </div>
+
+          <div className="campo-formulario">
+            <label>Ubicación en el mapa</label>
+            <SelectorMapa
+              posicion={ubicacion}
+              onSeleccionar={setUbicacion}
             />
           </div>
 
