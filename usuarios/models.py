@@ -56,6 +56,17 @@ class Perfil(models.Model):
         default='pendiente'
     )
 
+    email_pendiente = models.EmailField(
+        max_length=254,
+        blank=True,
+        default=''
+    )
+
+    email_verificado = models.BooleanField(
+        default=True
+    )
+
+
     telefono = models.CharField(max_length=20, blank=True)
     direccion = models.CharField(max_length=255, blank=True)
 
@@ -159,3 +170,40 @@ class CodigoRecuperacionMFA(models.Model):
 
     def __str__(self):
         return f'Código de recuperación de {self.usuario.username}'
+
+
+class IntentoAutenticacion(models.Model):
+
+    TIPOS = [
+        ('cuenta', 'Cuenta'),
+        ('ip', 'Dirección IP'),
+    ]
+
+    tipo = models.CharField(
+        max_length=10,
+        choices=TIPOS
+    )
+
+    clave = models.CharField(max_length=64)
+
+    intentos = models.PositiveSmallIntegerField(default=0)
+
+    ventana_inicio = models.DateTimeField()
+
+    bloqueado_hasta = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    actualizado = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tipo', 'clave'],
+                name='unique_intento_autenticacion_tipo_clave'
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.tipo}: {self.clave[:12]}'
